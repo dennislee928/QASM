@@ -1,0 +1,67 @@
+# Open Quantum × qBraid — 真機「證據型」workflow（evidence-only，非 pass/fail gate）
+# 綠燈門檻仍是 Lab 0 的 Aer 本地模擬；此檔只產生真機證據 artifact。
+# 「手動在 main 跑」= 此檔必須存在於 default branch(main) 才會出現 Run 鈕，且 ref 選 main。
+name: openquantum-real-evidence
+
+on:
+  workflow_dispatch:                       # 只手動觸發；無 push / pull_request / schedule
+    inputs:
+      circuit:
+        description: "教學電路（白名單：bell / ghz / qft / grover_small）"
+        required: false
+        default: "bell"
+      backend_class_id:
+        description: "後端（空白＝鎖定預設 Rigetti Cepheus-1-108Q，最便宜）"
+        required: false
+        default: "rigetti_cepheus_1_108q"
+      shots:
+        description: "shots（硬上限 1024）"
+        required: false
+        default: "256"
+
+permissions:
+  contents: read                           # 最小權限
+
+concurrency:
+  group: openquantum-real
+  cancel-in-progress: false
+
+jobs:
+  real-evidence:
+    # 第二道防線：只允許 main ref 真的燒額度（第一道是 Environment qasm 的 Selected branch=main）
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60                     # 真機排隊可能久，設寬
+    environment: qasm                       # Required reviewer=dennislee928 放行才拿得到 secret
+    env:
+      OQ_SINGLE_RUN_CAP_USD: "0.50"
+      OQ_SHOTS_HARD_CAP: "1024"
+      OQ_DEFAULT_BACKEND: "rigetti_cepheus_1_108q"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1       # v7.0.1
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Install SDK (pinned + hashes)
+        # BLOCKED：官方套件名／版本未從 Open Quantum 後台確認前，不得 pip install 猜的名字
+        run: pip install --no-cache-dir --require-hashes -r pqc-study/04-openquantum-real/runner/requirements.txt
+      - name: Run with quote pre-flight (fail-closed)
+        env:
+          OPENQUANTUM_CLIENT_ID: ${{ secrets.OPENQUANTUM_CLIENT_ID }}
+          OPENQUANTUM_CLIENT_SECRET: ${{ secrets.OPENQUANTUM_CLIENT_SECRET }}
+          INPUT_CIRCUIT: ${{ github.event.inputs.circuit }}
+          INPUT_BACKEND: ${{ github.event.inputs.backend_class_id }}
+          INPUT_SHOTS: ${{ github.event.inputs.shots }}
+        run: |
+          echo "::add-mask::$OPENQUANTUM_CLIENT_ID"
+          echo "::add-mask::$OPENQUANTUM_CLIENT_SECRET"
+          python pqc-study/04-openquantum-real/runner/run_real.py
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: openquantum-evidence
+          path: pqc-study/04-openquantum-real/out/
+          if-no-files-found: ignore
