@@ -1,0 +1,52 @@
+name: PQC Part 1 - LWE Lab
+
+on:
+  push:
+    paths:
+      - 'pqc-study/01-lattice-lwe-lab/**'
+      - '.github/workflows/pqc-01-lwe-lab.yml'
+  pull_request:
+    paths:
+      - 'pqc-study/01-lattice-lwe-lab/**'
+      - '.github/workflows/pqc-01-lwe-lab.yml'
+  workflow_dispatch:
+
+jobs:
+  test-and-demo:
+    name: LWE Lab Tests & Demo
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+
+      - name: Run tests
+        working-directory: pqc-study/01-lattice-lwe-lab
+        run: |
+          echo "═══════════════════════════════════════════════════════════════"
+          echo "執行 LWE 單元測試"
+          echo "═══════════════════════════════════════════════════════════════"
+          go test -v ./...
+
+      - name: Run demo
+        working-directory: pqc-study/01-lattice-lwe-lab
+        run: |
+          echo ""
+          echo "═══════════════════════════════════════════════════════════════"
+          echo "執行 LWE 教學演示"
+          echo "═══════════════════════════════════════════════════════════════"
+          go run ./cmd/main.go
+
+      - name: Run benchmarks
+        working-directory: pqc-study/01-lattice-lwe-lab
+        run: |
+          echo ""
+          echo "═══════════════════════════════════════════════════════════════"
+          echo "執行效能測試"
+          echo "═══════════════════════════════════════════════════════════════"
+          go test -bench=. -benchtime=1s ./...
