@@ -1,0 +1,6 @@
+# BLOCKED — 等 Dennis / Backend 從 Open Quantum 官方登入後台抄出正確 pip 指令後，
+# 由 Security 鎖 --require-hashes。在此之前請勿 pip install 任何猜測名稱。
+# PyPI 疑似套件：openquantum-sdk==1.2.3（jounalist 查，未官方確認）；禁裝 openquantum 0.0.4。
+# 範本（官方確認後填入正確名稱、版本與 hash）：
+# openquantum-sdk==<VERSION> \
+#     --hash=sha256:<WHEEL_SHA256>

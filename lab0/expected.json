@@ -1,0 +1,74 @@
+{
+  "shots": 1024,
+  "seed": 42,
+  "seed_field": "seed_simulator",
+  "simulator": "qiskit_aer.AerSimulator",
+  "method": "statevector",
+  "bitstring_convention": "Qiskit little-endian: leftmost character is the highest-index qubit (qn-1 ... q0).",
+  "tolerance": {
+    "type": "total_variation",
+    "max_total_variation": 0.08,
+    "max_unexpected_probability": 0.02,
+    "notes": "CI asserts TV(empirical, ideal) <= 0.08 and that mass on outcomes outside the ideal support is <= 0.02. This is portable across OS/arch. Optional per-circuit seed_counts, if present, are an exact snapshot from a local Aer run with this seed and are a stricter same-version determinism check."
+  },
+  "circuits": {
+    "bell": {
+      "file": "circuits/bell.qasm",
+      "description": "2-qubit Bell state |Φ+> = (|00> + |11>)/√2",
+      "ideal": {
+        "00": 0.5,
+        "11": 0.5
+      },
+      "seed_counts": {
+        "00": 526,
+        "11": 498
+      }
+    },
+    "ghz": {
+      "file": "circuits/ghz.qasm",
+      "description": "3-qubit GHZ state (|000> + |111>)/√2",
+      "ideal": {
+        "000": 0.5,
+        "111": 0.5
+      },
+      "seed_counts": {
+        "000": 526,
+        "111": 498
+      }
+    },
+    "qft": {
+      "file": "circuits/qft.qasm",
+      "description": "3-qubit QFT applied to |000>, i.e. the uniform superposition",
+      "ideal": {
+        "000": 0.125,
+        "001": 0.125,
+        "010": 0.125,
+        "011": 0.125,
+        "100": 0.125,
+        "101": 0.125,
+        "110": 0.125,
+        "111": 0.125
+      },
+      "seed_counts": {
+        "000": 117,
+        "001": 140,
+        "010": 118,
+        "011": 151,
+        "100": 136,
+        "101": 128,
+        "110": 122,
+        "111": 112
+      }
+    },
+    "grover": {
+      "file": "circuits/grover.qasm",
+      "description": "2-qubit Grover, 1 iteration, marked state |11> (ideal probability 1)",
+      "ideal": {
+        "11": 1.0
+      },
+      "seed_counts": {
+        "11": 1024
+      }
+    }
+  }
+}

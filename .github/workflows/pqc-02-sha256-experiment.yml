@@ -1,0 +1,84 @@
+name: PQC Part 2 - SHA-256 Experiment
+
+on:
+  push:
+    paths:
+      - 'pqc-study/02-bitcoin-sha256-experiment/**'
+      - '.github/workflows/pqc-02-sha256-experiment.yml'
+  pull_request:
+    paths:
+      - 'pqc-study/02-bitcoin-sha256-experiment/**'
+      - '.github/workflows/pqc-02-sha256-experiment.yml'
+  workflow_dispatch:
+
+jobs:
+  go-experiments:
+    name: Go SHA-256 Experiments
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+
+      - name: Run tests
+        working-directory: pqc-study/02-bitcoin-sha256-experiment
+        run: |
+          echo "═══════════════════════════════════════════════════════════════"
+          echo "執行 SHA-256 實驗單元測試"
+          echo "═══════════════════════════════════════════════════════════════"
+          go test -v ./...
+
+      - name: Run SHA-256 brute-force experiment
+        working-directory: pqc-study/02-bitcoin-sha256-experiment
+        run: |
+          echo ""
+          echo "═══════════════════════════════════════════════════════════════"
+          echo "實驗 A：SHA-256 Partial Preimage 成本測試"
+          echo "（CI 環境限制：max-bits=16，避免逾時）"
+          echo "═══════════════════════════════════════════════════════════════"
+          go run ./cmd/main.go --max-bits=16 --trials=2
+
+      - name: Run Grover analysis only
+        working-directory: pqc-study/02-bitcoin-sha256-experiment
+        run: |
+          echo ""
+          echo "═══════════════════════════════════════════════════════════════"
+          echo "實驗 B：Grover 演算法理論分析"
+          echo "═══════════════════════════════════════════════════════════════"
+          go run ./cmd/main.go --grover-only
+
+  python-toy-shor:
+    name: Python Toy Shor Demo
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Qiskit
+        working-directory: pqc-study/02-bitcoin-sha256-experiment/toy_shor
+        run: |
+          echo "═══════════════════════════════════════════════════════════════"
+          echo "安裝 Qiskit"
+          echo "═══════════════════════════════════════════════════════════════"
+          pip install -r requirements.txt
+
+      - name: Run Toy Shor demo
+        working-directory: pqc-study/02-bitcoin-sha256-experiment/toy_shor
+        run: |
+          echo ""
+          echo "═══════════════════════════════════════════════════════════════"
+          echo "Toy Shor's Algorithm 演示"
+          echo "（展示量子電腦對整數因式分解的攻擊機制，不是對 SHA-256）"
+          echo "═══════════════════════════════════════════════════════════════"
+          python toy_shor.py

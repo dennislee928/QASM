@@ -1,0 +1,80 @@
+name: PQC Part 3 - CNSA 2.0 PQC
+
+on:
+  push:
+    paths:
+      - 'pqc-study/03-nsa-cnsa2-pqc/**'
+      - '.github/workflows/pqc-03-cnsa2-pqc.yml'
+  pull_request:
+    paths:
+      - 'pqc-study/03-nsa-cnsa2-pqc/**'
+      - '.github/workflows/pqc-03-cnsa2-pqc.yml'
+  workflow_dispatch:
+
+jobs:
+  test-and-demo:
+    name: CNSA 2.0 PQC Tests & Demo
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+
+      - name: Download dependencies
+        working-directory: pqc-study/03-nsa-cnsa2-pqc
+        run: |
+          echo "═══════════════════════════════════════════════════════════════"
+          echo "下載依賴 (cloudflare/circl)"
+          echo "═══════════════════════════════════════════════════════════════"
+          go mod tidy
+          go mod download
+
+      - name: Run ML-KEM tests
+        working-directory: pqc-study/03-nsa-cnsa2-pqc
+        run: |
+          echo ""
+          echo "═══════════════════════════════════════════════════════════════"
+          echo "測試 ML-KEM-768 (FIPS 203)"
+          echo "═══════════════════════════════════════════════════════════════"
+          go test -v ./mlkem/...
+
+      - name: Run ML-DSA tests
+        working-directory: pqc-study/03-nsa-cnsa2-pqc
+        run: |
+          echo ""
+          echo "═══════════════════════════════════════════════════════════════"
+          echo "測試 ML-DSA-65 (FIPS 204)"
+          echo "═══════════════════════════════════════════════════════════════"
+          go test -v ./mldsa/...
+
+      - name: Run SLH-DSA tests
+        working-directory: pqc-study/03-nsa-cnsa2-pqc
+        run: |
+          echo ""
+          echo "═══════════════════════════════════════════════════════════════"
+          echo "測試 SLH-DSA (FIPS 205)"
+          echo "═══════════════════════════════════════════════════════════════"
+          go test -v ./slhdsa/...
+
+      - name: Run full demo
+        working-directory: pqc-study/03-nsa-cnsa2-pqc
+        run: |
+          echo ""
+          echo "═══════════════════════════════════════════════════════════════"
+          echo "執行完整 CNSA 2.0 PQC 演示"
+          echo "═══════════════════════════════════════════════════════════════"
+          go run ./cmd/main.go
+
+      - name: Run benchmarks
+        working-directory: pqc-study/03-nsa-cnsa2-pqc
+        run: |
+          echo ""
+          echo "═══════════════════════════════════════════════════════════════"
+          echo "效能測試"
+          echo "═══════════════════════════════════════════════════════════════"
+          go test -bench=. -benchtime=1s ./mlkem/... ./mldsa/...

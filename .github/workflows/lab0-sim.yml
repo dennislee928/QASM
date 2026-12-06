@@ -1,0 +1,61 @@
+# Lab 0 — credential-free Aer simulator CI (draft).
+#
+# Intended future location in dennislee928/QASM:
+#   .github/workflows/lab0-sim.yml
+# This copy lives under lab0/ci/ until the CTO stacks it onto the main PR
+# branch. Do not enable a second competing PR.
+#
+# This workflow MUST NOT reference any GitHub secret. It only runs the
+# local Qiskit Aer simulator.
+#
+# TODO: re-verify the action commit SHAs below against the upstream
+# release tags immediately before stacking / merging. The SHAs recorded
+# here were resolved from GitHub on 2026-12-06 (Asia/Taipei):
+#   actions/checkout@v7.0.1     -> 3d3c42e5aac5ba805825da76410c181273ba90b1
+#   actions/setup-python@v7.1.0 -> 6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+# Floating tags (v4, v7, @main) must not be used in production.
+
+name: lab0-sim
+
+on:
+  push:
+    paths:
+      - "lab0/**"
+      - ".github/workflows/lab0-sim.yml"
+  pull_request:
+    paths:
+      - "lab0/**"
+      - ".github/workflows/lab0-sim.yml"
+  workflow_dispatch:
+
+# Least privilege: this job only needs to read the repo.
+permissions:
+  contents: read
+
+jobs:
+  aer-simulator:
+    name: Qiskit Aer local simulator (credential-free)
+    runs-on: ubuntu-latest
+    # Isolated from any classical Go/C crypto pipeline job.
+    defaults:
+      run:
+        working-directory: lab0
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        # TODO: pin exact SHA — currently actions/checkout@v7.0.1 (2026-12-06)
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        # TODO: pin exact SHA — currently actions/setup-python@v7.1.0 (2026-12-06)
+        with:
+          python-version: "3.13"
+
+      - name: Install pinned simulator dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Run Lab 0 circuits and assert vs expected.json
+        run: python run_sim.py --strict
