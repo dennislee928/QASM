@@ -5,6 +5,7 @@ package lwe
 import (
 	"crypto/rand"
 	"fmt"
+	"io"
 	"math/big"
 )
 
@@ -65,31 +66,40 @@ func mod(a, q int64) int64 {
 	return Mod(a, q)
 }
 
-// randInt 生成 [0, max) 範圍內的隨機整數
-func randInt(max int64) (int64, error) {
-	n, err := rand.Int(rand.Reader, big.NewInt(max))
+// randIntWith 生成 [0, max) 範圍內的隨機整數，使用指定的 io.Reader
+func randIntWith(r io.Reader, max int64) (int64, error) {
+	n, err := rand.Int(r, big.NewInt(max))
 	if err != nil {
 		return 0, err
 	}
 	return n.Int64(), nil
 }
 
-// randError 生成 [-bound, bound] 範圍內的隨機誤差
-func randError(bound int64) (int64, error) {
-	// 生成 [0, 2*bound] 然後減去 bound
-	n, err := randInt(2*bound + 1)
+// randInt 生成 [0, max) 範圍內的隨機整數（使用 crypto/rand）
+func randInt(max int64) (int64, error) {
+	return randIntWith(rand.Reader, max)
+}
+
+// randErrorWith 生成 [-bound, bound] 範圍內的隨機誤差，使用指定的 io.Reader
+func randErrorWith(r io.Reader, bound int64) (int64, error) {
+	n, err := randIntWith(r, 2*bound+1)
 	if err != nil {
 		return 0, err
 	}
 	return n - bound, nil
 }
 
-// GenerateKey 生成 LWE 密鑰對
+// randError 生成 [-bound, bound] 範圍內的隨機誤差（使用 crypto/rand）
+func randError(bound int64) (int64, error) {
+	return randErrorWith(rand.Reader, bound)
+}
+
+// GenerateKeyWith 生成 LWE 密鑰對，使用指定的 io.Reader 作為亂源
 // 步驟：
 // 1. 隨機選擇秘密向量 s ∈ Z_q^n
 // 2. 隨機生成矩陣 A ∈ Z_q^{m×n}
 // 3. 計算 b = A·s + e (mod q)，其中 e 是小誤差向量
-func GenerateKey(p Params, numSamples int) (*KeyPair, error) {
+func GenerateKeyWith(r io.Reader, p Params, numSamples int) (*KeyPair, error) {
 	if numSamples < 1 {
 		numSamples = p.N * 2 // 預設樣本數
 	}
@@ -97,7 +107,7 @@ func GenerateKey(p Params, numSamples int) (*KeyPair, error) {
 	// 步驟 1：生成秘密向量 s
 	s := make([]int64, p.N)
 	for i := 0; i < p.N; i++ {
-		val, err := randInt(p.Q)
+		val, err := randIntWith(r, p.Q)
 		if err != nil {
 			return nil, fmt.Errorf("生成秘密向量失敗: %w", err)
 		}
@@ -109,7 +119,7 @@ func GenerateKey(p Params, numSamples int) (*KeyPair, error) {
 	for i := 0; i < numSamples; i++ {
 		A[i] = make([]int64, p.N)
 		for j := 0; j < p.N; j++ {
-			val, err := randInt(p.Q)
+			val, err := randIntWith(r, p.Q)
 			if err != nil {
 				return nil, fmt.Errorf("生成矩陣 A 失敗: %w", err)
 			}
@@ -126,7 +136,7 @@ func GenerateKey(p Params, numSamples int) (*KeyPair, error) {
 			dot += A[i][j] * s[j]
 		}
 		// 加上小誤差 e
-		e, err := randError(p.ErrorBound)
+		e, err := randErrorWith(r, p.ErrorBound)
 		if err != nil {
 			return nil, fmt.Errorf("生成誤差失敗: %w", err)
 		}
@@ -140,14 +150,23 @@ func GenerateKey(p Params, numSamples int) (*KeyPair, error) {
 	}, nil
 }
 
-// Encrypt 加密單一個 bit (0 或 1)
+// GenerateKey 生成 LWE 密鑰對（使用 crypto/rand）
+// 步驟：
+// 1. 隨機選擇秘密向量 s ∈ Z_q^n
+// 2. 隨機生成矩陣 A ∈ Z_q^{m×n}
+// 3. 計算 b = A·s + e (mod q)，其中 e 是小誤差向量
+func GenerateKey(p Params, numSamples int) (*KeyPair, error) {
+	return GenerateKeyWith(rand.Reader, p, numSamples)
+}
+
+// EncryptWith 加密單一個 bit (0 或 1)，使用指定的 io.Reader 作為亂源
 // 步驟：
 // 1. 隨機選擇公鑰樣本的子集 S
 // 2. 計算 u = Σ_{i∈S} A[i] (mod q)
 // 3. 計算 v = Σ_{i∈S} b[i] + m·⌊q/2⌋ (mod q)
 //
 //	其中 m 是要加密的 bit
-func Encrypt(kp *KeyPair, bit int) (*Ciphertext, error) {
+func EncryptWith(r io.Reader, kp *KeyPair, bit int) (*Ciphertext, error) {
 	if bit != 0 && bit != 1 {
 		return nil, fmt.Errorf("只能加密 0 或 1，收到 %d", bit)
 	}
@@ -160,11 +179,11 @@ func Encrypt(kp *KeyPair, bit int) (*Ciphertext, error) {
 	selected := make([]bool, m)
 	count := 0
 	for i := 0; i < m; i++ {
-		r, err := randInt(2)
+		rv, err := randIntWith(r, 2)
 		if err != nil {
 			return nil, err
 		}
-		selected[i] = r == 1
+		selected[i] = rv == 1
 		if selected[i] {
 			count++
 		}
@@ -198,6 +217,17 @@ func Encrypt(kp *KeyPair, bit int) (*Ciphertext, error) {
 	}
 
 	return &Ciphertext{U: u, V: v}, nil
+}
+
+// Encrypt 加密單一個 bit (0 或 1)（使用 crypto/rand）
+// 步驟：
+// 1. 隨機選擇公鑰樣本的子集 S
+// 2. 計算 u = Σ_{i∈S} A[i] (mod q)
+// 3. 計算 v = Σ_{i∈S} b[i] + m·⌊q/2⌋ (mod q)
+//
+//	其中 m 是要加密的 bit
+func Encrypt(kp *KeyPair, bit int) (*Ciphertext, error) {
+	return EncryptWith(rand.Reader, kp, bit)
 }
 
 // Decrypt 解密密文還原 bit
