@@ -1,0 +1,11 @@
+# Pinned for Lab 0 local + CI simulator job.
+# Resolved 2026-12-06 (Asia/Taipei) from PyPI current stable:
+#   qiskit 2.6.3, qiskit-aer 0.18.4, qiskit-qasm3-import 0.6.0
+# qiskit-qasm3-import is required because Qiskit 2.x does not bundle an
+# OpenQASM 3.0 loader; qiskit.qasm3.load() raises MissingOptionalLibraryError
+# without it. This is still simulator-only and credential-free.
+# Transitive deps (numpy, rustworkx, openqasm3, etc.) are left unpinned.
+# Do not add IBM-runtime or Classiq packages here.
+qiskit==2.6.3
+qiskit-aer==0.18.4
+qiskit-qasm3-import==0.6.0
