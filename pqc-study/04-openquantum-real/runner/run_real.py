@@ -1,35 +1,29 @@
 """Open Quantum 真機 runner：報價先行、fail-closed、evidence-only。
 
 介面已對照 openquantum-sdk==1.2.3 wheel（sha256 acf0f8fd…0eac）原始碼核實：
-  SchedulerClient.upload_job_input(file_content: bytes | file_path)  -> upload_endpoint_id(str)
-  SchedulerClient.prepare_job(JobPreparationCreate)                  -> JobPreparationResponse(.id = preparation id，不是 job id)
-  SchedulerClient.wait_for_preparation(preparation_id)               -> JobPreparationResultResponse(.quote: List[QuotePlan])
-  QuotePlan(.price: int credits, .execution_plan_id, .queue_priorities: List[QueuePriority])
-  QueuePriority(.price_increase: int credits, .queue_priority_id)
-  SchedulerClient.create_job(JobCreate(job_preparation_id, execution_plan_id, queue_priority_id)) -> JobRead（此步才扣 credits）
-  SchedulerClient.cancel_job(job_id)  # 只收 *job* id；preparation 不是 job
-  APIError(.error_response.status_code / .type)  # 402 => INSUFFICIENT_CREDITS
+  upload_job_input(file_content: bytes | file_path) -> upload_endpoint_id
+  prepare_job(JobPreparationCreate) -> JobPreparationResponse(.id = preparation id)
+  get_preparation_result(preparation_id) -> JobPreparationResultResponse(.quote: List[QuotePlan])
+  QuotePlan.price: int credits; QueuePriority.price_increase: int credits
+  create_job(JobCreate(job_preparation_id, execution_plan_id, queue_priority_id)) -> JobRead
+  cancel_job(job_id)  # SDK 只收 job UUID（DELETE /v1/jobs/{id}）；preparation 無 cancel API
+  APIError.error_response.status_code  # 402 => INSUFFICIENT_CREDITS
 
-安全防線（對齊 QA / Security 定版）：
-- 絕不用 submit_job()（一路跑完會繞過報價上限）。
-- 報價單位是 credits，不是 USD。上限只吃 OQ_SINGLE_RUN_CAP_CREDITS；**不猜 USD→credits 匯率**：
-  只給 OQ_SINGLE_RUN_CAP_USD 而沒有 credits 上限 => abort。
-  （官方 docs 只說「$50 of free Spark credits」，並未明文給固定匯率；故 credits 上限須由 Dennis
-    對照 openquantum.com/pricing 與 portal 後自行填入，來源：https://www.openquantum.com/pricing 、
-    https://docs.openquantum.com/concepts/credits/ ）
-- 報價閘 quote_ok：math.isfinite + 非 bool + 0<=total<=cap；任何 NaN/None/inf/負值/缺欄位 => abort。
-  只選「price + price_increase」最便宜且 <= cap 的 (plan, priority)；OQ_QUOTE_STRICT_ALL=1 時
-  只要任何一組合 > cap 就整個 abort。
-- 費用只在 create_job 才發生：create_job 之前 abort 不扣款，也沒有 job 可 cancel（preparation 無 cancel API）；
-  create_job 之後若逾時／例外，才對真正的 job.id 呼叫 cancel_job。
-- 402 / 任何 APIError => fail-closed（exit 1）。
-- 電路白名單、backend 白名單（官方 ID 格式 provider:name）；shots 夾 1024；secrets 只從 env 讀（不用 key file）。
-- OQ_DRY_RUN=1：只 upload+prepare+印報價（寫 evidence），絕不 create_job；用來校準 credits 上限。
+安全防線：
+- 絕不用 submit_job()。
+- 上限只吃 OQ_SINGLE_RUN_CAP_CREDITS（不猜 USD→credits 匯率）。
+- dry-run 預設 ON：唯有 OQ_DRY_RUN 的字面值 "0" 才允許 create_job。
+  dry-run 路徑：upload → prepare → get_preparation_result → 寫 evidence → 直接結束（prep 無 cancel API，無 job 可取消）。
+- 選最便宜且 combo_total=price+price_increase <= cap 的 (plan, priority)，把該組合的原始 id 交給 create_job。
+- Public 定價表（來源見下）估 expected_usd；有 OQ_CREDIT_USD 才做 ±20% 雙邊核對；無匯率時拒絕真跑。
+- 若換算金額落在 Private 估價 ±20% 內，視為帳號/plan 預設成 Private，abort。
+- OQ_ORGANIZATION_ID 必填（Environment secret），無預設、不自動猜 org。
 """
 import os
 import sys
 import json
 import math
+import time
 import pathlib
 from datetime import datetime, timezone
 
@@ -50,14 +44,33 @@ CIRCUIT_WHITELIST = {
     "grover_small": CIRCUITS / "grover_small.qasm",
 }
 
-# backend 白名單（官方 ID 格式 provider:name）。IQM/IonQ 確切 ID 需用 ManagementClient 查證後再加，不猜。
+# backend 白名單（官方 ID 格式 provider:name）。IQM/IonQ/AQT 確切 ID 需用 ManagementClient 查證後再加，不猜。
 BACKEND_WHITELIST = {
     "rigetti:cepheus-1-108q",
 }
 
-DEFAULT_SUBCATEGORY = "phys:oth"      # SDK docstring 範例使用的 short code；可用 OQ_JOB_SUBCATEGORY_ID 覆寫
+# Public column of https://www.openquantum.com/pricing (fetched 2026-12-06, Taipei).
+# Free $50 Spark credits are Public-only, so expected cost uses Public prices.
+# Private per-shot = 2× Public (same page, Private column) and is used only as a
+# guard: if the converted quote looks like Private, abort.
+# Per-task Public fee = $0.18; Private per-task = $0.36.
+PUBLIC_PER_TASK_USD = 0.18
+PRIVATE_PER_TASK_USD = 0.36
+PUBLIC_PER_SHOT_USD = {
+    "rigetti:cepheus-1-108q": 0.000255,
+    # Pricing-page names below; official backend IDs are not confirmed — do not
+    # add them to BACKEND_WHITELIST until ManagementClient has verified the ID.
+    "IQM Garnet": 0.00087,
+    "IQM Emerald": 0.00096,
+    "AQT IBEX Q1": 0.0141,
+    "IonQ Forte-1": 0.048,
+    "IonQ Forte Enterprise": 0.048,
+}
+
+DEFAULT_SUBCATEGORY = "phys:oth"  # SDK docstring 範例 short code；可用 OQ_JOB_SUBCATEGORY_ID 覆寫
 PREP_TIMEOUT_S = 300
-JOB_TIMEOUT_S = 3000                  # < workflow timeout-minutes 60
+PREP_POLL_S = 2.0
+JOB_TIMEOUT_S = 3000
 
 
 class Abort(SystemExit):
@@ -104,6 +117,61 @@ def resolve_inputs(shots_cap, default_backend):
     return backend, shots, circuit
 
 
+def require_org():
+    org = (os.environ.get("OQ_ORGANIZATION_ID") or "").strip()
+    if not org:
+        abort("缺 OQ_ORGANIZATION_ID（Environment secret，無預設）")
+    return org
+
+
+def expected_costs(backend, shots):
+    """Public / Private USD estimates from the embedded pricing table."""
+    if backend not in PUBLIC_PER_SHOT_USD:
+        abort(
+            f"backend '{backend}' 不在定價表（https://www.openquantum.com/pricing，"
+            f"fetched 2026-12-06, Taipei），拒絕猜測單價"
+        )
+    per_shot_pub = PUBLIC_PER_SHOT_USD[backend]
+    public_usd = PUBLIC_PER_TASK_USD + shots * per_shot_pub
+    private_usd = PRIVATE_PER_TASK_USD + shots * (2.0 * per_shot_pub)
+    if not math.isfinite(public_usd) or public_usd <= 0:
+        abort("Public 估價不合法")
+    return public_usd, private_usd
+
+
+def read_credit_usd():
+    """Optional USD-per-credit factor. Missing/blank → None（不猜）。"""
+    raw = os.environ.get("OQ_CREDIT_USD")
+    if raw is None or str(raw).strip() == "":
+        return None
+    try:
+        v = float(raw)
+    except (TypeError, ValueError):
+        abort("OQ_CREDIT_USD 不是數字")
+    if not math.isfinite(v) or v <= 0:
+        abort("OQ_CREDIT_USD 必須是有限正數（USD per 1 credit）")
+    return v
+
+
+def check_quote_vs_pricing(combo_total, expected_public, expected_private, factor):
+    """Dual-sided ±20% vs Public; abort if the converted amount looks Private."""
+    converted = float(combo_total) * float(factor)
+    if not math.isfinite(converted):
+        abort(f"credits→USD 換算結果不合法: {converted!r}")
+    if expected_private > 0 and abs(converted - expected_private) / expected_private <= 0.20:
+        abort(
+            f"報價換算 ${converted:.6f} 落在 Private 估價 ${expected_private:.6f} 的 ±20% 內，"
+            f"疑似帳號/plan 預設成 Private，拒送"
+        )
+    rel = abs(converted - expected_public) / expected_public
+    if rel > 0.20:
+        abort(
+            f"報價換算 ${converted:.6f} 與 Public 估價 ${expected_public:.6f} "
+            f"偏差 {rel:.1%}，超過 ±20%"
+        )
+    return converted
+
+
 def _num_ok(x):
     """有限、非 bool 的實數。"""
     if x is None or isinstance(x, bool):
@@ -122,9 +190,11 @@ def quote_ok(total_credits, cap_credits):
 
 
 def pick_plan(quote, cap_credits, strict_all=False):
-    """從 List[QuotePlan] 選最便宜且過閘的 (plan, priority, total)。
+    """Iterate plans × queue_priorities; pick the cheapest combo_total <= cap.
 
-    任何欄位不合法（NaN/None/缺 id/空 quote）直接 abort。回傳 (plan, priority, total)。
+    combo_total = QuotePlan.price + QueuePriority.price_increase (credits).
+    Returns (plan, priority, combo_total). Abort if no combo is under cap.
+    OQ_QUOTE_STRICT_ALL defaults OFF (cheapest-under-cap is the accepted behavior).
     """
     if not quote:
         abort("報價為空（quote 無任何 plan）")
@@ -147,15 +217,53 @@ def pick_plan(quote, cap_credits, strict_all=False):
             combos.append((float(price) + float(inc), plan, qp))
     if strict_all and any(not quote_ok(t, cap_credits) for t, _, _ in combos):
         abort(f"OQ_QUOTE_STRICT_ALL：存在 price+price_increase 超過上限 {cap_credits} credits 的組合")
-    combos.sort(key=lambda c: c[0])
-    total, plan, qp = combos[0]
-    if not quote_ok(total, cap_credits):
-        abort(f"最便宜報價 {total} credits 超過上限 {cap_credits} credits")
+    under = [(t, p, q) for t, p, q in combos if quote_ok(t, cap_credits)]
+    if not under:
+        cheapest = min(t for t, _, _ in combos)
+        abort(f"沒有任何 plan×priority 的 combo_total <= 上限 {cap_credits} credits（最便宜 {cheapest}）")
+    under.sort(key=lambda c: c[0])
+    total, plan, qp = under[0]
     return plan, qp, total
 
 
+def quote_as_dicts(quote):
+    rows = []
+    for p in quote or []:
+        rows.append({
+            "name": getattr(p, "name", None),
+            "price": getattr(p, "price", None),
+            "description": getattr(p, "description", None),
+            "execution_plan_id": getattr(p, "execution_plan_id", None),
+            "queue_priorities": [
+                {
+                    "name": getattr(q, "name", None),
+                    "price_increase": getattr(q, "price_increase", None),
+                    "queue_priority_id": getattr(q, "queue_priority_id", None),
+                    "description": getattr(q, "description", None),
+                }
+                for q in (getattr(p, "queue_priorities", None) or [])
+            ],
+        })
+    return rows
+
+
+def poll_preparation(client, preparation_id, timeout=PREP_TIMEOUT_S, interval=PREP_POLL_S):
+    """Poll get_preparation_result until Completed / Failed / timeout."""
+    deadline = time.monotonic() + timeout
+    last = None
+    while time.monotonic() < deadline:
+        last = client.get_preparation_result(preparation_id)
+        status = getattr(last, "status", None)
+        if status == "Failed":
+            abort(f"preparation failed: {getattr(last, 'message', None)}")
+        if status == "Completed":
+            return last
+        time.sleep(interval)
+    abort(f"preparation timed out (last status={getattr(last, 'status', None)})")
+
+
 def apiish_status(e):
-    """APIError 的 HTTP status：SDK 放在 e.error_response.status_code（相容直接 e.status_code）。"""
+    """APIError HTTP status：SDK 放在 e.error_response.status_code（相容 e.status_code）。"""
     s = getattr(e, "status_code", None)
     if s is None:
         s = getattr(getattr(e, "error_response", None), "status_code", None)
@@ -165,36 +273,34 @@ def apiish_status(e):
 def make_client():
     cid = os.environ["OPENQUANTUM_CLIENT_ID"]
     sec = os.environ["OPENQUANTUM_CLIENT_SECRET"]
-    for v in (cid, sec):                       # 保險：runner 內也 mask（workflow 另有一層）
+    for v in (cid, sec):
         print(f"::add-mask::{v}", flush=True)
     auth = ClientCredentialsAuth(creds=ClientCredentials(client_id=cid, client_secret=sec))
     return SchedulerClient(auth=auth)
 
 
-def resolve_org(client):
-    org = (os.environ.get("OQ_ORGANIZATION_ID") or "").strip()
-    if org:
-        return org
-    orgs = client.management.list_user_organizations().organizations
-    if len(orgs) != 1:
-        abort(f"未設 OQ_ORGANIZATION_ID 且帳號有 {len(orgs)} 個 organization，無法確定唯一，拒送")
-    return orgs[0].id
+def _safe_cancel(client, target_id):
+    """Best-effort cancel of a REAL job (after create_job). Not for dry-run / preparation.
 
-
-def _safe_cancel(client, job_id):
-    if not job_id:
+    SDK cancel_job only accepts a job UUID; a preparation id will likely 404. We still
+    invoke it (and swallow errors) so a hanging job is cancelled if the id is a job.
+    """
+    if not target_id:
         return
     try:
-        client.cancel_job(job_id)
-        print(f"INFO: 已對 job {job_id} 呼叫 cancel_job", flush=True)
-    except Exception as e:   # 取消失敗不可掩蓋原本的 abort
+        client.cancel_job(target_id)
+        print(f"INFO: 已呼叫 cancel_job({target_id})", flush=True)
+    except Exception as e:
         print(f"WARN: cancel_job 失敗: {type(e).__name__}", flush=True)
 
 
 def _write_evidence(d):
     OUT.mkdir(parents=True, exist_ok=True)
-    d.update({"generated_at_utc": datetime.now(timezone.utc).isoformat(),
-              "note": "evidence-only artifact; NOT a CI pass/fail gate", "quote_unit": "credits"})
+    d.update({
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "note": "evidence-only artifact; NOT a CI pass/fail gate",
+        "quote_unit": "credits",
+    })
     (OUT / "evidence.json").write_text(json.dumps(d, indent=2, default=str))
 
 
@@ -202,63 +308,96 @@ def run(client, cap_credits, shots_cap, default_backend):
     """核心流程；client 可注入（mock）。"""
     OUT.mkdir(parents=True, exist_ok=True)
     backend, shots, circuit = resolve_inputs(shots_cap, default_backend)
+    expected_public, expected_private = expected_costs(backend, shots)
+    factor = read_credit_usd()
+    dry_run = os.environ.get("OQ_DRY_RUN", "1") != "0"
+    if not dry_run and factor is None:
+        abort("未設 OQ_CREDIT_USD（USD per 1 credit），拒絕真跑；請先 dry-run 校準匯率")
+    org_id = require_org()
     program = CIRCUIT_WHITELIST[circuit].read_text().encode("utf-8")
     subcat = (os.environ.get("OQ_JOB_SUBCATEGORY_ID") or "").strip() or DEFAULT_SUBCATEGORY
     strict_all = os.environ.get("OQ_QUOTE_STRICT_ALL") == "1"
-    dry_run = os.environ.get("OQ_DRY_RUN") == "1"
     name = f"pqc-study-{circuit}-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
 
     job_id = None
     try:
-        org_id = resolve_org(client)
-        upload_id = client.upload_job_input(file_content=program)
-        prep = client.prepare_job(JobPreparationCreate(
-            organization_id=org_id, backend_class_id=backend, name=name,
-            upload_endpoint_id=upload_id, job_subcategory_id=subcat,
-            shots=shots, configuration_data={"shots": shots},
-            submitted_with="sdk", input_format="qasm",
-        ))
-        result = client.wait_for_preparation(prep.id, timeout=PREP_TIMEOUT_S)
+        try:
+            upload_id = client.upload_job_input(file_content=program)
+            prep = client.prepare_job(JobPreparationCreate(
+                organization_id=org_id, backend_class_id=backend, name=name,
+                upload_endpoint_id=upload_id, job_subcategory_id=subcat,
+                shots=shots, configuration_data={"shots": shots},
+                submitted_with="sdk", input_format="qasm",
+            ))
+            result = poll_preparation(client, prep.id)
 
-        plan, qp, total = pick_plan(result.quote, cap_credits, strict_all)
-        base = {"backend": backend, "shots": shots, "circuit": circuit,
-                "preparation_id": prep.id, "quote_credits": total, "cap_credits": cap_credits,
-                "plan": getattr(plan, "name", None), "priority": getattr(qp, "name", None)}
+            plan, qp, total = pick_plan(result.quote, cap_credits, strict_all)
+            if not plan.execution_plan_id or not qp.queue_priority_id:
+                abort("選中的 combo 缺 execution_plan_id 或 queue_priority_id，拒絕讓 server 自選")
+            converted = None
+            if factor is not None:
+                converted = check_quote_vs_pricing(total, expected_public, expected_private, factor)
 
-        if dry_run:
-            _write_evidence({**base, "dry_run": True, "job_id": None})
-            print(f"DRY-RUN: 報價 {total} credits <= 上限 {cap_credits}，未建立 job", flush=True)
-            return
+            evidence = {
+                "backend": backend, "shots": shots, "circuit": circuit,
+                "preparation_id": prep.id, "cap_credits": cap_credits,
+                "quote": quote_as_dicts(result.quote),
+                "execution_plan_id": plan.execution_plan_id,
+                "queue_priority_id": qp.queue_priority_id,
+                "combo_total": total,
+                "plan": getattr(plan, "name", None),
+                "priority": getattr(qp, "name", None),
+                "expected_public_usd": expected_public,
+                "expected_private_usd": expected_private,
+                "credit_usd": factor,
+                "converted_usd": converted,
+                "dry_run": dry_run,
+            }
 
-        job = client.create_job(JobCreate(
-            job_preparation_id=prep.id,
-            execution_plan_id=plan.execution_plan_id,
-            queue_priority_id=qp.queue_priority_id,
-        ))
-        job_id = job.id
-        final = client.wait_for_job(job_id, timeout=JOB_TIMEOUT_S,
-                                    raise_on_failure=False, raise_on_timeout=False)
-        status = getattr(final, "status", None)
-        counts = None
-        if status == "Completed" and getattr(final, "output_data_url", None):
-            counts = client.download_job_output(final)
-        elif status not in ("Completed", "Failed", "Canceled"):
-            print(f"WARN: job {job_id} 逾時仍為 {status}，取消以免掛單", flush=True)
-            _safe_cancel(client, job_id)
-        _write_evidence({**base, "dry_run": False, "job_id": job_id, "status": status, "counts": counts})
-        print(f"OK: job={job_id} status={status} backend={backend} shots={shots} circuit={circuit} quote={total} credits", flush=True)
+            if dry_run:
+                _write_evidence({**evidence, "job_id": None})
+                print(
+                    f"DRY-RUN: 報價 {total} credits <= 上限 {cap_credits}，"
+                    f"已寫 evidence，未 create_job（prep 無 cancel API，無 job 可取消）",
+                    flush=True,
+                )
+                return
+
+            job = client.create_job(JobCreate(
+                job_preparation_id=prep.id,
+                execution_plan_id=plan.execution_plan_id,
+                queue_priority_id=qp.queue_priority_id,
+            ))
+            job_id = job.id
+            final = client.wait_for_job(
+                job_id, timeout=JOB_TIMEOUT_S,
+                raise_on_failure=False, raise_on_timeout=False,
+            )
+            status = getattr(final, "status", None)
+            counts = None
+            if status == "Completed" and getattr(final, "output_data_url", None):
+                counts = client.download_job_output(final)
+            elif status not in ("Completed", "Failed", "Canceled"):
+                print(f"WARN: job {job_id} 逾時仍為 {status}，取消以免掛單", flush=True)
+                _safe_cancel(client, job_id)
+            _write_evidence({**evidence, "job_id": job_id, "status": status, "counts": counts})
+            print(
+                f"OK: job={job_id} status={status} backend={backend} "
+                f"shots={shots} circuit={circuit} combo_total={total} credits",
+                flush=True,
+            )
+        except APIError as e:
+            code = apiish_status(e)
+            tag = "402 Insufficient credits" if code == 402 else f"APIError {code}"
+            print(f"ABORT: {tag}，fail-closed", flush=True)
+            raise Abort(1)
+        except (RuntimeError, TimeoutError) as e:
+            print(f"ABORT: {type(e).__name__}: {e}", flush=True)
+            raise Abort(1)
     except Abort:
+        if job_id:                       # 只有已 create 的 job 才有 cancel API；prep 不呼叫 cancel
+            _safe_cancel(client, job_id)
         raise
-    except APIError as e:
-        code = apiish_status(e)
-        tag = "402 Insufficient credits" if code == 402 else f"APIError {code}"
-        print(f"ABORT: {tag}，fail-closed", flush=True)
-        _safe_cancel(client, job_id)      # 只有 create_job 已成功才會有 job_id；之前為 None 不呼叫
-        raise Abort(1)
-    except (RuntimeError, TimeoutError) as e:   # preparation Failed / 逾時
-        print(f"ABORT: {type(e).__name__}: {e}", flush=True)
-        _safe_cancel(client, job_id)
-        raise Abort(1)
 
 
 if __name__ == "__main__":

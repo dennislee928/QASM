@@ -3,6 +3,7 @@ package lwe
 import (
 	"bytes"
 	"crypto/rand"
+	"fmt"
 	"io"
 	"math/big"
 	"testing"
@@ -263,26 +264,21 @@ func TestProductionUsesRandReader(t *testing.T) {
 		t.Error("兩次 GenerateKey 產生相同秘密，可能未使用 crypto/rand")
 	}
 
-	// 同一把鑰匙加密兩次，密文應該不同
-	ct1, err := Encrypt(kp1, 1)
-	if err != nil {
-		t.Fatalf("Encrypt 失敗: %v", err)
-	}
-	ct2, err := Encrypt(kp1, 1)
-	if err != nil {
-		t.Fatalf("Encrypt 失敗: %v", err)
-	}
-
-	// 密文 u 或 v 應該不同
-	sameU := true
-	for i := 0; i < params.N; i++ {
-		if ct1.U[i] != ct2.U[i] {
-			sameU = false
-			break
+	// 同一把鑰匙重複加密多次，密文應至少出現兩種不同結果。
+	// 註：小參數下兩次密文偶發相同的機率約 0.4%（非 bug，是碰撞），
+	// 故用多次取樣判斷「是否完全沒有隨機性」，把偽陰性壓到可忽略。
+	const encTrials = 16
+	distinct := make(map[string]struct{})
+	for k := 0; k < encTrials; k++ {
+		ct, err := Encrypt(kp1, 1)
+		if err != nil {
+			t.Fatalf("Encrypt 失敗: %v", err)
 		}
+		key := fmt.Sprintf("%v|%d", ct.U, ct.V)
+		distinct[key] = struct{}{}
 	}
-	if sameU && ct1.V == ct2.V {
-		t.Error("兩次 Encrypt 產生相同密文，可能未使用 crypto/rand")
+	if len(distinct) < 2 {
+		t.Errorf("%d 次 Encrypt 都產生相同密文，可能未使用 crypto/rand", encTrials)
 	}
 }
 
