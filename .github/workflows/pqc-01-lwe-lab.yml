@@ -4,12 +4,17 @@ on:
   push:
     paths:
       - 'pqc-study/01-lattice-lwe-lab/**'
+      - 'pqc-study/frontend-fixtures/fixtures/**'
       - '.github/workflows/pqc-01-lwe-lab.yml'
   pull_request:
     paths:
       - 'pqc-study/01-lattice-lwe-lab/**'
+      - 'pqc-study/frontend-fixtures/fixtures/**'
       - '.github/workflows/pqc-01-lwe-lab.yml'
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   test-and-demo:
@@ -18,18 +23,28 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Setup Go
+        # TODO: RD-Security to supply pinned SHA for actions/setup-go
         uses: actions/setup-go@v5
         with:
           go-version: '1.22'
+          cache: false
 
-      - name: Run tests
+      - name: Run LWE tests
         working-directory: pqc-study/01-lattice-lwe-lab
         run: |
           echo "═══════════════════════════════════════════════════════════════"
           echo "執行 LWE 單元測試"
+          echo "═══════════════════════════════════════════════════════════════"
+          go test -v ./...
+
+      - name: Run fixtures tests
+        working-directory: pqc-study/frontend-fixtures/fixtures
+        run: |
+          echo "═══════════════════════════════════════════════════════════════"
+          echo "執行 Fixtures 單元測試"
           echo "═══════════════════════════════════════════════════════════════"
           go test -v ./...
 
