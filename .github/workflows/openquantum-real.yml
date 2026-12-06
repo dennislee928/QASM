@@ -11,9 +11,9 @@ on:
         required: false
         default: "bell"
       backend_class_id:
-        description: "後端（空白＝鎖定預設 Rigetti Cepheus-1-108Q，最便宜）"
+        description: "後端（空白＝鎖定預設 rigetti:cepheus-1-108q，最便宜）"
         required: false
-        default: "rigetti_cepheus_1_108q"
+        default: "rigetti:cepheus-1-108q"
       shots:
         description: "shots（硬上限 1024）"
         required: false
@@ -36,7 +36,7 @@ jobs:
     env:
       OQ_SINGLE_RUN_CAP_USD: "0.50"
       OQ_SHOTS_HARD_CAP: "1024"
-      OQ_DEFAULT_BACKEND: "rigetti_cepheus_1_108q"
+      OQ_DEFAULT_BACKEND: "rigetti:cepheus-1-108q"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1       # v7.0.1
