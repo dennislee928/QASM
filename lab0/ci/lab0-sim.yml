@@ -58,4 +58,4 @@ jobs:
           python -m pip install -r requirements.txt
 
       - name: Run Lab 0 circuits and assert vs expected.json
-        run: python run_sim.py --check
+        run: python run_sim.py --strict

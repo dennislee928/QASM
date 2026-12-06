@@ -1,0 +1,31 @@
+name: gen-lattice-fixtures
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "pqc-study/01-lattice-lwe-lab/**"
+      - "pqc-study/frontend-fixtures/**"
+permissions:
+  contents: read
+jobs:
+  gen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1       # v7.0.1
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff       # v5.6.0
+        with:
+          go-version: "1.22"
+      - name: Unit tests (basis/unimodular + lab tests must stay green)
+        working-directory: pqc-study/01-lattice-lwe-lab
+        run: go test ./...
+      - name: Fixture generator unit tests (basis/unimodular)
+        working-directory: pqc-study/frontend-fixtures/fixtures
+        run: go test ./...
+      - name: Generate fixtures (deterministic, seed 42) + self-check sha256
+        working-directory: pqc-study/frontend-fixtures/fixtures
+        run: go run gen_fixtures.go           # 內部產兩次比 sha256，不一致則 log.Fatal
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: lattice-fixtures
+          path: pqc-study/frontend-fixtures/fixtures/lattice-fixtures.json
