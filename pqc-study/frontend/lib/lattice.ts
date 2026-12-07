@@ -1,87 +1,138 @@
-// 2D lattice helpers for the teaching visualisation. Basis rows are b1 and b2.
+// Small-dimension (n = 2 or 3) lattice helpers for the teaching visualisation.
+// A basis is an n×n array whose ROWS are the basis vectors b1..bn.
 
-export type Vec2 = [number, number];
-export type Basis2 = [Vec2, Vec2];
+export type Vec = number[];
 
-export const det = (B: Basis2) => B[0][0] * B[1][1] - B[0][1] * B[1][0];
-export const norm = (v: Vec2) => Math.hypot(v[0], v[1]);
+/** Colours for b1, b2, b3 (shared by the 3D scene, legend and inputs). */
+export const VECTOR_COLORS = ["#00ff88", "#ff6600", "#c084fc"];
+export type Basis = number[][];
 
-/** Angle between b1 and b2 in degrees (0–180). */
-export function angleDeg(B: Basis2): number {
-  const d = norm(B[0]) * norm(B[1]);
+/** Determinant by cofactor expansion (fine for n ≤ 3). */
+export function det(M: Basis): number {
+  const n = M.length;
+  if (n === 1) return M[0][0];
+  if (n === 2) return M[0][0] * M[1][1] - M[0][1] * M[1][0];
+  let d = 0;
+  for (let j = 0; j < n; j++) {
+    const minor = M.slice(1).map((row) => row.filter((_, k) => k !== j));
+    d += (j % 2 === 0 ? 1 : -1) * M[0][j] * det(minor);
+  }
+  return d;
+}
+
+export const norm = (v: Vec) => Math.hypot(...v);
+export const dot = (a: Vec, b: Vec) => a.reduce((s, x, i) => s + x * b[i], 0);
+export const dist = (a: Vec, b: Vec) => Math.hypot(...a.map((x, i) => x - b[i]));
+export const transpose = (M: Basis): Basis => M[0].map((_, j) => M.map((r) => r[j]));
+
+/** Angle between two vectors in degrees (0–180). */
+export function angleBetween(a: Vec, b: Vec): number {
+  const d = norm(a) * norm(b);
   if (d === 0) return 0;
-  const c = (B[0][0] * B[1][0] + B[0][1] * B[1][1]) / d;
+  const c = dot(a, b) / d;
   return (Math.acos(Math.max(-1, Math.min(1, c))) * 180) / Math.PI;
 }
 
+/** Every pairwise angle: [[i, j, degrees], ...]. */
+export function pairAngles(B: Basis): [number, number, number][] {
+  const out: [number, number, number][] = [];
+  for (let i = 0; i < B.length; i++)
+    for (let j = i + 1; j < B.length; j++) out.push([i, j, angleBetween(B[i], B[j])]);
+  return out;
+}
+
 /** Hadamard ratio (|det| / Π|b_i|)^(1/n): 1 = orthogonal, near 0 = nearly parallel. */
-export function hadamardRatio(B: Basis2): number {
-  const d = norm(B[0]) * norm(B[1]);
-  return d === 0 ? 0 : Math.sqrt(Math.abs(det(B)) / d);
+export function hadamardRatio(B: Basis): number {
+  const p = B.reduce((acc, v) => acc * norm(v), 1);
+  return p === 0 ? 0 : Math.pow(Math.abs(det(B)) / p, 1 / B.length);
 }
 
-/**
- * Coordinates c with c1*b1 + c2*b2 = t, i.e. solve Bᵀ c = t.
- * Returns null when the basis is degenerate.
- */
-export function coords(B: Basis2, t: Vec2): Vec2 | null {
-  const D = det(B);
+/** Inverse via the adjugate (n ≤ 3). Returns null when singular. */
+export function inverse(M: Basis): Basis | null {
+  const n = M.length;
+  const D = det(M);
   if (D === 0) return null;
-  // [b1x b2x; b1y b2y] [c1; c2] = [tx; ty]
-  const c1 = (t[0] * B[1][1] - t[1] * B[1][0]) / D;
-  const c2 = (B[0][0] * t[1] - B[0][1] * t[0]) / D;
-  return [c1, c2];
+  if (n === 1) return [[1 / D]];
+  const cof = M.map((_, i) =>
+    M.map((__, j) => {
+      const minor = M.filter((_, r) => r !== i).map((row) => row.filter((_, c) => c !== j));
+      return ((i + j) % 2 === 0 ? 1 : -1) * det(minor);
+    })
+  );
+  // inverse = adj / D, adj = cofᵀ
+  return cof[0].map((_, i) => cof.map((row) => row[i] / D));
 }
 
-export const combine = (B: Basis2, c: Vec2): Vec2 => [
-  c[0] * B[0][0] + c[1] * B[1][0],
-  c[0] * B[0][1] + c[1] * B[1][1],
-];
+const matVec = (M: Basis, v: Vec): Vec => M.map((row) => dot(row, v));
+
+/** Coordinates c with Σ c_i·b_i = t, i.e. c = (Bᵀ)⁻¹ t. */
+export function coords(B: Basis, t: Vec): Vec | null {
+  const inv = inverse(transpose(B));
+  return inv ? matVec(inv, t) : null;
+}
+
+/** Σ c_i·b_i */
+export const combine = (B: Basis, c: Vec): Vec =>
+  B[0].map((_, j) => B.reduce((s, row, i) => s + c[i] * row[j], 0));
 
 /** Babai rounding: round the coordinates of t in basis B. */
-export function babai(B: Basis2, t: Vec2): Vec2 | null {
+export function babai(B: Basis, t: Vec): Vec | null {
   const c = coords(B, t);
-  if (!c) return null;
-  return combine(B, [Math.round(c[0]), Math.round(c[1])]);
+  return c ? combine(B, c.map(Math.round)) : null;
 }
 
-/** Exact CVP by brute force around Babai's answer under a reduced (good) basis. */
-export function closestPoint(good: Basis2, t: Vec2, range = 6): Vec2 | null {
+/** Exact CVP by brute force around the rounded coordinates in a reduced (good) basis. */
+export function closestPoint(good: Basis, t: Vec, range = good.length === 3 ? 3 : 6): Vec | null {
   const c = coords(good, t);
   if (!c) return null;
-  const c0: Vec2 = [Math.round(c[0]), Math.round(c[1])];
-  let best: Vec2 | null = null;
+  const c0 = c.map(Math.round);
+  const n = good.length;
+  let best: Vec | null = null;
   let bestD = Infinity;
-  for (let i = -range; i <= range; i++) {
-    for (let j = -range; j <= range; j++) {
-      const p = combine(good, [c0[0] + i, c0[1] + j]);
-      const d = Math.hypot(p[0] - t[0], p[1] - t[1]);
-      if (d < bestD - 1e-9) {
-        bestD = d;
-        best = p;
-      }
+  const off = new Array(n).fill(-range);
+  for (;;) {
+    const p = combine(good, c0.map((x, i) => x + off[i]));
+    const d = dist(p, t);
+    if (d < bestD - 1e-9) {
+      bestD = d;
+      best = p;
     }
+    // odometer increment over {-range..range}^n
+    let k = 0;
+    while (k < n && off[k] === range) off[k++] = -range;
+    if (k === n) break;
+    off[k]++;
   }
   return best;
 }
 
-/** True when B generates the same lattice as `ref`: ref⁻¹·B is an integer matrix with det ±1. */
-export function sameLattice(ref: Basis2, B: Basis2): boolean {
+/** True when B generates the same lattice as `ref`: |det| matches and every b_i is an integer combination of ref. */
+export function sameLattice(ref: Basis, B: Basis): boolean {
   const D = det(ref);
   if (D === 0 || Math.abs(det(B)) !== Math.abs(D)) return false;
-  // Each vector of B must have integer coordinates in ref.
   return B.every((v) => {
     const c = coords(ref, v);
     return !!c && c.every((x) => Math.abs(x - Math.round(x)) < 1e-9);
   });
 }
 
-/** B' = U·B  (rows of B' are integer combinations of rows of B). */
-export function applyUnimodular(U: Basis2, B: Basis2): Basis2 {
-  return [
-    [U[0][0] * B[0][0] + U[0][1] * B[1][0], U[0][0] * B[0][1] + U[0][1] * B[1][1]],
-    [U[1][0] * B[0][0] + U[1][1] * B[1][0], U[1][0] * B[0][1] + U[1][1] * B[1][1]],
-  ];
-}
+/** B' = U·B (rows of B' are integer combinations of rows of B). */
+export const applyUnimodular = (U: Basis, B: Basis): Basis => U.map((row) => combine(B, row));
 
-export const dist = (a: Vec2, b: Vec2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+// 3D teaching pair. G3 is short and near-orthogonal (|det| = 12, Hadamard ≈ 0.99);
+// BAD3 = U3·G3 with det U3 = −1, so it spans the same lattice (Hadamard ≈ 0.35).
+export const GOOD3: Basis = [
+  [2, 1, 0],
+  [-1, 2, 1],
+  [0, -1, 2],
+];
+export const U3: Basis = [
+  [3, 2, 2],
+  [2, 1, 1],
+  [2, 1, 2],
+];
+export const BAD3: Basis = applyUnimodular(U3, GOOD3);
+export const U2: Basis = [
+  [5, 3],
+  [3, 2],
+];

@@ -12,30 +12,32 @@ const zh = {
 
   // Lattice section
   "lat.h2": "互動式格視覺化 (Lattice Visualization)",
+  "lat.dim.label": "維度",
+  "lat.dim.2": "2D（n = 2）",
+  "lat.dim.3": "3D（n = 3）",
+  "lat.dim.hint3": "3D 模式：拖曳旋轉、滾輪縮放、右鍵平移。格點顏色越飽和代表 z 越高；半透明斜方體是 fundamental parallelepiped，體積 = |det B|。",
   "lat.mode.good": "Good Basis（短、近正交）",
   "lat.mode.bad": "Bad Basis（長、近平行）",
   "lat.mode.custom": "自訂 Basis",
   "lat.custom.hint":
-    "輸入兩個整數向量 b1、b2。也可以用 unimodular 矩陣 U (det = ±1) 把 good basis 變成同一格的另一組 basis。",
-  "lat.custom.b1": "b1 (x, y)",
-  "lat.custom.b2": "b2 (x, y)",
-  "lat.custom.U": "U（2×2 整數）",
+    "輸入整數 basis 向量（每列一個 b_i）。也可以用 unimodular 矩陣 U (det = ±1) 把 good basis 變成同一格的另一組 basis。",
+  "lat.custom.U": "U（{n}×{n} 整數）",
   "lat.custom.applyU": "套用 B' = U·B_good",
   "lat.custom.Ubad": "U 的 det = {d}，不是 ±1，因此 U·B 會生成不同（更稀疏）的格。",
-  "lat.custom.degenerate": "b1、b2 線性相依（det = 0），無法生成 2D 格。",
-  "lat.legend.b1": "Basis 向量 b1",
-  "lat.legend.b2": "Basis 向量 b2",
+  "lat.custom.degenerate": "basis 向量線性相依（det = 0），無法生成滿維度的格。",
+  "lat.legend.vec": "Basis 向量 b{i}",
   "lat.legend.points": "格點 (Lattice Points)",
   "lat.legend.para": "Fundamental Parallelepiped",
   "lat.caption":
-    "n = 2 為 toy 示意，實際安全性來自高維（數百維），非真實參數。",
+    "n = 2、3 為 toy 示意，實際安全性來自高維（數百維），非真實參數。",
 
   "stats.h3": "目前 Basis 的數值與意義",
   "stats.len": "向量長度 |b1|, |b2|",
   "stats.len.why": "越短越好：短向量讓「四捨五入」到格點的誤差小。",
   "stats.angle": "夾角",
-  "stats.angle.why": "越接近 90° 越好；接近 0° 或 180° 代表兩向量幾乎平行。",
+  "stats.angle.why": "每對向量的夾角越接近 90° 越好；接近 0° 或 180° 代表兩向量幾乎平行。",
   "stats.det": "|det B|（平行四邊形面積）",
+  "stats.det3": "|det B|（平行六面體體積）",
   "stats.det.why": "同一個格的所有 basis，|det| 一定相同；它是格的「密度」。",
   "stats.hr": "Hadamard ratio",
   "stats.hr.why": "1 = 完全正交（最好）；接近 0 = 近乎平行（最差）。",
@@ -47,7 +49,7 @@ const zh = {
     "隨機取 {trials} 個目標點 t，用 Babai rounding（把 t 的座標四捨五入）找最近格點，再和暴力搜尋得到的真正最近點比較。",
   "stats.babai.good": "Good basis 命中率",
   "stats.babai.current": "目前 basis 命中率",
-  "stats.babai.example": "範例 t = ({tx}, {ty})：正確最近點 {c}，Babai 給出 {g}（good）/ {b}（目前），距離 {dg} / {db}。",
+  "stats.babai.example": "範例 t = {t}：正確最近點 {c}，Babai 給出 {g}（good）/ {b}（目前），距離 {dg} / {db}。",
   "stats.babai.verdict.good":
     "解讀：目前 basis 的命中率和 good basis 差不多，表示它夠「好」，四捨五入就能解 CVP。",
   "stats.babai.verdict.bad":
@@ -61,6 +63,10 @@ const zh = {
     "Good basis g1=(2,1), g2=(−1,3) 與 Bad basis b1=(7,14), b2=(4,9) 之間差一個 unimodular 矩陣 U=[[5,3],[3,2]]（det = 1）：B_bad = U·B_good。",
   "why.p2":
     "兩者 |det| = 7 相同（fundamental parallelepiped 面積不變），但 bad basis 向量更長、更接近平行，使得 Babai rounding 解 CVP 時容易落到錯誤的格點。",
+  "why.p1_3":
+    "3D 版本：good basis g1=(2,1,0), g2=(−1,2,1), g3=(0,−1,2) 乘上 U=[[3,2,2],[2,1,1],[2,1,2]]（det = −1）得到 bad basis b1=(4,5,6), b2=(3,3,3), b3=(3,2,5)：B_bad = U·B_good。",
+  "why.p2_3":
+    "兩者 |det| = 12 相同（斜方體體積不變），但 bad basis 的 Hadamard ratio 從 0.99 掉到約 0.35，斜方體被壓得又長又扁。維度越高，這種「壞 basis」越難還原：真實格密碼用數百維，LLL/BKZ 等 basis reduction 也無法有效找回短向量。",
 
   // LWE section
   "lwe.h2": "LWE 互動實驗 (Learning With Errors)",
@@ -156,30 +162,32 @@ const en: Record<Key, string> = {
   "loadingFixtures": "Loading lattice data...",
 
   "lat.h2": "Interactive Lattice Visualization",
+  "lat.dim.label": "Dimension",
+  "lat.dim.2": "2D (n = 2)",
+  "lat.dim.3": "3D (n = 3)",
+  "lat.dim.hint3": "3D mode: drag to rotate, scroll to zoom, right-drag to pan. More saturated points are higher in z; the translucent box is the fundamental parallelepiped, whose volume = |det B|.",
   "lat.mode.good": "Good basis (short, near-orthogonal)",
   "lat.mode.bad": "Bad basis (long, near-parallel)",
   "lat.mode.custom": "Custom basis",
   "lat.custom.hint":
-    "Enter two integer vectors b1 and b2. Or use a unimodular matrix U (det = ±1) to turn the good basis into another basis of the same lattice.",
-  "lat.custom.b1": "b1 (x, y)",
-  "lat.custom.b2": "b2 (x, y)",
-  "lat.custom.U": "U (2×2 integers)",
+    "Enter integer basis vectors (one b_i per row). Or use a unimodular matrix U (det = ±1) to turn the good basis into another basis of the same lattice.",
+  "lat.custom.U": "U ({n}×{n} integers)",
   "lat.custom.applyU": "Apply B' = U·B_good",
   "lat.custom.Ubad": "det U = {d}, not ±1, so U·B generates a different (sparser) lattice.",
-  "lat.custom.degenerate": "b1 and b2 are linearly dependent (det = 0) and cannot span a 2D lattice.",
-  "lat.legend.b1": "Basis vector b1",
-  "lat.legend.b2": "Basis vector b2",
+  "lat.custom.degenerate": "The basis vectors are linearly dependent (det = 0) and cannot span a full-rank lattice.",
+  "lat.legend.vec": "Basis vector b{i}",
   "lat.legend.points": "Lattice points",
   "lat.legend.para": "Fundamental parallelepiped",
   "lat.caption":
-    "n = 2 is a toy illustration. Real security comes from high dimensions (hundreds); these are not real parameters.",
+    "n = 2 and 3 are toy illustrations. Real security comes from high dimensions (hundreds); these are not real parameters.",
 
   "stats.h3": "Numbers for the current basis, and what they mean",
   "stats.len": "Vector lengths |b1|, |b2|",
   "stats.len.why": "Shorter is better: short vectors keep the rounding error small.",
   "stats.angle": "Angle",
-  "stats.angle.why": "Closer to 90° is better. Near 0° or 180° means the vectors are almost parallel.",
+  "stats.angle.why": "For each pair, closer to 90° is better. Near 0° or 180° means the two vectors are almost parallel.",
   "stats.det": "|det B| (parallelogram area)",
+  "stats.det3": "|det B| (parallelepiped volume)",
   "stats.det.why": "Every basis of the same lattice has the same |det|. It measures the lattice's density.",
   "stats.hr": "Hadamard ratio",
   "stats.hr.why": "1 = perfectly orthogonal (best). Near 0 = nearly parallel (worst).",
@@ -191,7 +199,7 @@ const en: Record<Key, string> = {
     "Pick {trials} random targets t. Babai rounding rounds t's coordinates to find a nearby lattice point; we compare it with the true closest point from brute-force search.",
   "stats.babai.good": "Good-basis hit rate",
   "stats.babai.current": "Current-basis hit rate",
-  "stats.babai.example": "Example t = ({tx}, {ty}): true closest {c}, Babai gives {g} (good) / {b} (current), distance {dg} / {db}.",
+  "stats.babai.example": "Example t = {t}: true closest {c}, Babai gives {g} (good) / {b} (current), distance {dg} / {db}.",
   "stats.babai.verdict.good":
     "Reading: the current basis does about as well as the good basis, so it is \"good\" enough for rounding to solve CVP.",
   "stats.babai.verdict.bad":
@@ -205,6 +213,10 @@ const en: Record<Key, string> = {
     "The good basis g1=(2,1), g2=(−1,3) and the bad basis b1=(7,14), b2=(4,9) differ by the unimodular matrix U=[[5,3],[3,2]] (det = 1): B_bad = U·B_good.",
   "why.p2":
     "Both have |det| = 7 (the fundamental parallelepiped keeps the same area), but the bad basis vectors are longer and closer to parallel, so Babai rounding often lands on the wrong lattice point when solving CVP.",
+  "why.p1_3":
+    "3D version: the good basis g1=(2,1,0), g2=(−1,2,1), g3=(0,−1,2) times U=[[3,2,2],[2,1,1],[2,1,2]] (det = −1) gives the bad basis b1=(4,5,6), b2=(3,3,3), b3=(3,2,5): B_bad = U·B_good.",
+  "why.p2_3":
+    "Both have |det| = 12 (the box keeps the same volume), but the Hadamard ratio falls from 0.99 to about 0.35, squashing the box long and flat. The higher the dimension, the harder a bad basis is to undo: real lattice crypto uses hundreds of dimensions, where basis reduction such as LLL/BKZ cannot efficiently recover short vectors.",
 
   "lwe.h2": "Interactive LWE Lab (Learning With Errors)",
   "lwe.intro":
