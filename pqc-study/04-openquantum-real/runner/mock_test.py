@@ -370,39 +370,51 @@ def _():
                    OQ_CREDIT_USD=factor_for(5, 256)) == 1 and c.calls == []
 
 
-@case("OQ_CREDIT_USD unset + dry_run='0' → abort (refuse real run, no SDK call)")
+@case("OQ_CREDIT_USD optional: real run without it proceeds; dry-run too")
 def _():
     c = MockClient([plan(5)])
-    assert execute(c, OQ_DRY_RUN="0", OQ_CREDIT_USD=None) == 1 and c.calls == []
-    assert execute(c, OQ_DRY_RUN="0", OQ_CREDIT_USD="") == 1 and c.calls == []
-    # dry-run with no factor is allowed (calibration)
+    assert execute(c, OQ_DRY_RUN="0", OQ_CREDIT_USD=None) == 0
+    assert "create" in c.calls and ev()["credit_usd"] is None and ev()["converted_usd"] is None
     c = MockClient([plan(5)])
     assert execute(c, OQ_DRY_RUN="1", OQ_CREDIT_USD=None) == 0
     assert c.calls == ["upload", "prepare", "quote"]
     assert ev().get("job_id") is None
 
 
-@case("±20% out-of-range (too high and too low) → abort after prepare, no cancel")
+@case("integer-credit rounding: 1-credit quote at credit_usd=1 passes (run 47857179986 regression)")
+def _():
+    c = MockClient([plan(1)])
+    assert execute(c, OQ_DRY_RUN="0", OQ_SINGLE_RUN_CAP_CREDITS="1", OQ_CREDIT_USD="1") == 0
+    assert "create" in c.calls
+    assert ev()["converted_usd"] == 1.0
+    assert run_real.max_expected_credits(public_usd(256), 1.0) == 1
+
+
+@case("overcharge guard: quote above ceil(Public×1.2/credit_usd) → abort after prepare, no cancel")
 def _():
     pub = public_usd(256)
-    c = MockClient([plan(5)])
-    no_create(c, execute(c, OQ_DRY_RUN="1", OQ_CREDIT_USD=str((pub * 1.25) / 5)))
-    c = MockClient([plan(5)])
-    no_create(c, execute(c, OQ_DRY_RUN="1", OQ_CREDIT_USD=str((pub * 0.75) / 5)))
-    # exactly ±20% vs Public still passes
-    c = MockClient([plan(5)])
-    assert execute(c, OQ_DRY_RUN="1", OQ_CREDIT_USD=str((pub * 1.20) / 5)) == 0
-    c = MockClient([plan(5)])
-    assert execute(c, OQ_DRY_RUN="1", OQ_CREDIT_USD=str((pub * 0.80) / 5)) == 0
+    f = pub / 5                                   # Public estimate = exactly 5 credits → limit 6
+    c = MockClient([plan(7)])
+    no_create(c, execute(c, OQ_DRY_RUN="0", OQ_CREDIT_USD=str(f)))
+    c = MockClient([plan(6)])
+    assert execute(c, OQ_DRY_RUN="0", OQ_CREDIT_USD=str(f)) == 0
+    c = MockClient([plan(2)])                     # cheaper than expected is fine
+    assert execute(c, OQ_DRY_RUN="0", OQ_CREDIT_USD=str(f)) == 0
+    for bad in ("0", "-1", "nan", "abc"):
+        c = MockClient([plan(5)])
+        assert execute(c, OQ_DRY_RUN="0", OQ_CREDIT_USD=bad) == 1 and c.calls == [], bad
 
 
-@case("Private-value detection: converted USD within ±20% of Private → abort after prepare, no cancel")
+@case("Public-only: Private never chosen even if cheaper; no Public plan → abort, no create")
 def _():
-    priv = private_usd(256)
-    c = MockClient([plan(5)])
-    no_create(c, execute(c, OQ_DRY_RUN="1", OQ_CREDIT_USD=str(priv / 5)))
-    c = MockClient([plan(5)])
-    no_create(c, execute(c, OQ_DRY_RUN="1", OQ_CREDIT_USD=str((priv * 1.10) / 5)))
+    c = MockClient([plan(1, (0,), "priv", "Private Plan"), plan(3, (0, 2), "pub", "Public Plan")])
+    assert execute(c, OQ_DRY_RUN="0") == 0
+    assert c.created.execution_plan_id == "pub" and ev()["plan"] == "Public Plan"
+    c = MockClient([plan(1, (0,), "priv", "Private Plan")])
+    no_create(c, execute(c, OQ_DRY_RUN="0"))
+    c = MockClient([plan(1, (0,), "priv", "Private Plan"), plan(3, (0,), "pub", "Public Plan")])
+    assert execute(c, OQ_SINGLE_RUN_CAP_CREDITS=None, OQ_DRY_RUN="1") == 0
+    assert ev()["cheapest_combo_total"] == 3
 
 
 @case("OQ_ORGANIZATION_ID required: missing aborts with no SDK call; env id is used")
