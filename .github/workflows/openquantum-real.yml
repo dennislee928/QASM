@@ -13,11 +13,19 @@ on:
       backend_class_id:
         description: "後端（空白＝鎖定預設 Rigetti Cepheus-1-108Q，最便宜）"
         required: false
-        default: "rigetti_cepheus_1_108q"
+        default: "rigetti:cepheus-1-108q"
       shots:
         description: "shots（硬上限 1024）"
         required: false
         default: "256"
+      dry_run:
+        description: "1＝只拿報價、不 create_job（第一次請先開，用來校準 credits 上限）"
+        required: false
+        default: "1"
+      cap_credits:
+        description: "單次上限（credits，正數）。單位是 credits 不是 USD；不填則 abort。請先 dry-run 看真實報價再填。"
+        required: false
+        default: ""
 
 permissions:
   contents: read                           # 最小權限
@@ -34,9 +42,11 @@ jobs:
     timeout-minutes: 60                     # 真機排隊可能久，設寬
     environment: qasm                       # Required reviewer=dennislee928 放行才拿得到 secret
     env:
-      OQ_SINGLE_RUN_CAP_USD: "0.50"
+      # 報價單位是 credits，不猜 USD→credits 匯率。數字由 Dennis 用 dry-run 看過真實報價再填；空白則 runner fail-closed abort。
+      OQ_SINGLE_RUN_CAP_CREDITS: ${{ github.event.inputs.cap_credits }}
+      OQ_DRY_RUN: ${{ github.event.inputs.dry_run }}
       OQ_SHOTS_HARD_CAP: "1024"
-      OQ_DEFAULT_BACKEND: "rigetti_cepheus_1_108q"
+      OQ_DEFAULT_BACKEND: "rigetti:cepheus-1-108q"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1       # v7.0.1
@@ -45,12 +55,12 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install SDK (pinned + hashes)
-        # BLOCKED：官方套件名／版本未從 Open Quantum 後台確認前，不得 pip install 猜的名字
         run: pip install --no-cache-dir --require-hashes -r pqc-study/04-openquantum-real/runner/requirements.txt
       - name: Run with quote pre-flight (fail-closed)
         env:
           OPENQUANTUM_CLIENT_ID: ${{ secrets.OPENQUANTUM_CLIENT_ID }}
           OPENQUANTUM_CLIENT_SECRET: ${{ secrets.OPENQUANTUM_CLIENT_SECRET }}
+          OQ_ORGANIZATION_ID: ${{ secrets.OQ_ORGANIZATION_ID }}
           INPUT_CIRCUIT: ${{ github.event.inputs.circuit }}
           INPUT_BACKEND: ${{ github.event.inputs.backend_class_id }}
           INPUT_SHOTS: ${{ github.event.inputs.shots }}

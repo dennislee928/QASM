@@ -8,7 +8,7 @@
 
 ## 一句話主線
 
-**量子電腦（Shor）會攻破今天的 public-key 密碼（RSA、ECC，包括 Bitcoin 的 ECDSA／Schnorr）；Grover 只會削弱 hash 與對稱密碼。所以我們要把 public-key 換成以格 (lattice) 與 hash 為基礎的 NIST PQC 標準——而 2026-12 的新聞，**沒有任何公開證據**顯示 Bitcoin 的 SHA-256 或 NIST PQC 標準已被攻破；部分被揭露的弱點細節未公開。**
+量子電腦（Shor）會攻破今天的 public-key 密碼（RSA、ECC，包括 Bitcoin 的 ECDSA／Schnorr）；Grover 只會削弱 hash 與對稱密碼。所以我們要把 public-key 換成以格 (lattice) 與 hash 為基礎的 NIST PQC 標準——而 2026-12 的新聞，**沒有任何公開證據**顯示 Bitcoin 的 SHA-256 或 NIST PQC 標準已被攻破；部分被揭露的弱點細節未公開。
 
 ---
 
@@ -50,6 +50,8 @@ Ch3 NIST PQC 標準 ───────────▶ Ch4 比特幣案例（�
 | **密碼工程路徑** | 要動手遷移系統 | Ch2 → Ch3（含練習 1–5）→ Ch1 §1.4–1.6 | 約 1 天 |
 | **視覺化／前端路徑**（r3f） | 要做互動教材 | Ch2 §1.2–1.3、§2.5（視覺化場景與數字）→ Ch0 §1.6–1.7 | 約半天 |
 
+> ⚠️ **r3f 視覺化警告**：n≤3 為 toy 示意，實際安全性來自高維，非真實參數；educational demo, not production crypto.
+
 ## 全系列共用的「事實紀律」
 
 本講義採用 fact-check 後的事實（來源：box 上 `docs/fact-check-quantum-bitcoin.md`、`docs/factcheck-ANALYSIS-VERDICT-2026-12-06.md`，並逐條回到原始來源複核）。repo 內 `ANALYSIS.md`／`VERDICT.md` 與部分程式輸出有錯，**請以講義為準**：
@@ -61,7 +63,7 @@ Ch3 NIST PQC 標準 ───────────▶ Ch4 比特幣案例（�
 5. **時間表**：「10–15 年是主流看法」無來源，不採用；目前無公開共識。
 6. **數字**：500 EH/s 窮舉 2²⁵⁶ ≈ 7.3 × 10⁴⁸ 年（≈ 宇宙年齡 5.3 × 10³⁸ 倍）；Grover ≈ 1.08 × 10²² 年。擬合外推（slope ≈ 1.0277）只示範「每多 1 bit 成本翻倍」。
 7. **實驗數據**：引用 CI 數字一律附 run 連結；CI 設定 `--max-bits=16 --trials=2`，每點只跑 2 次、雜訊大。理論值表只能標「示意」。
-8. **定調**：沒有任何演算法攻破 Bitcoin；真正威脅是 Shor 對 secp256k1 上 ECDSA／Schnorr，不是 SHA-256。**削弱 ≠ 攻破。**
+8. **定調**：沒有任何公開演算法攻破 Bitcoin；真正威脅是 Shor 對 secp256k1 上 ECDSA／Schnorr，不是 SHA-256。削弱 ≠ 攻破。
 9. **CNSA 2.0**：實際要求 ML-KEM-1024、ML-DSA-87；韌體／軟體簽章**允許** LMS 或 XMSS（SP 800-208，單樹限定，HSS／XMSS^MT 不允許），**ML-DSA-87 亦可用於韌體簽章**（NSA 目前偏好 LMS/XMSS 用於長壽命簽章）。本 repo 的 03 lab 是 FIPS 203/204/205 入門示範，**不是** CNSA 2.0 合規實作。
 
 ## 本講義引用的 CI runs（2026-12-06，Asia/Taipei）
