@@ -6,7 +6,6 @@ import LatticeLab from "@/components/LatticeLab";
 import LwePlayground from "@/components/LwePlayground";
 import LangToggle from "@/components/LangToggle";
 import { useI18n } from "@/lib/i18n/I18nProvider";
-import type { Basis2 } from "@/lib/lattice";
 
 interface LatticeFixtures {
   version: string;
@@ -21,11 +20,6 @@ interface LatticeFixtures {
     closest: number[] | null;
   };
 }
-
-const toBasis = (m: number[][]): Basis2 => [
-  [m[0][0], m[0][1]],
-  [m[1][0], m[1][1]],
-];
 
 export default function Home() {
   const { t } = useI18n();
@@ -51,10 +45,7 @@ export default function Home() {
 
       <h2>{t("lat.h2")}</h2>
       {fixtures ? (
-        <LatticeLab
-          good={toBasis(fixtures.lattice2d.good_basis)}
-          bad={toBasis(fixtures.lattice2d.bad_basis)}
-        />
+        <LatticeLab good2={fixtures.lattice2d.good_basis} bad2={fixtures.lattice2d.bad_basis} />
       ) : (
         <div className="scene-loading">{t("loadingFixtures")}</div>
       )}

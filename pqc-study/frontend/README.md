@@ -10,7 +10,7 @@ n≤3 為 toy 示意，實際安全性來自高維，非真實參數。
 
 ## 功能
 
-- **互動式格視覺化 (Lattice Visualization)**：Good / Bad / 自訂 basis（可輸入 b1、b2，或用 unimodular U 生成同格 basis），即時顯示向量長度、夾角、|det|、Hadamard ratio、是否同一格，以及 Babai rounding 解 CVP 的命中率實驗與文字解讀
+- **互動式格視覺化 (Lattice Visualization)**：2D / 3D 切換（3D 可旋轉，顯示 b1–b3 與平行六面體）；Good / Bad / 自訂 basis（可輸入向量，或用 unimodular U 生成同格 basis），即時顯示向量長度、夾角、|det|、Hadamard ratio、是否同一格，以及 Babai rounding 解 CVP 的命中率實驗與文字解讀
 - **LWE 互動實驗**：可調 n、q、雜訊上限 E、樣本數 m、明文 bit、亂數種子（含預設組合），逐步顯示金鑰、加密、解密的中間值、Z_q 圓環上的決策區域、結果解讀，以及 Monte Carlo 錯誤率實驗（`lib/lwe.ts` 為 `01-lattice-lwe-lab/lwe.go` 的 TS 移植）
 - **PQC 知識測驗**：基於 `pqc-study/docs/lectures/` 講義內容的多選題測驗
 - **i18n**：繁體中文 / English 切換（右上角），記憶於 localStorage；字串在 `lib/i18n/dict.ts`，缺 key 會造成 TypeScript 錯誤
