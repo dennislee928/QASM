@@ -19,6 +19,13 @@
 - Public 定價表（來源見下）估 expected_usd；有 OQ_CREDIT_USD 才做 ±20% 雙邊核對；無匯率時拒絕真跑。
 - 若換算金額落在 Private 估價 ±20% 內，視為帳號/plan 預設成 Private，abort。
 - OQ_ORGANIZATION_ID 必填（Environment secret），無預設、不自動猜 org。
+
+證據內容（evidence.json）：
+- hypothesis：送出前由 QASM 精確算出理想分佈並固定假設（analysis.py；dry-run 也會寫）。
+- analysis：真跑完成後的 verdict（supported / not_supported / not_testable / inconclusive）、
+  單尾精確二項檢定 p-value、success rate + Wilson 95% CI、TVD、Hellinger fidelity。dry-run = not_run。
+- execution：wall-clock 秒數、submitted_at、transaction_id、message、proof、API 額外欄位；
+  原始輸出另存 raw_output.json，校正快照（若有）另存 calibration.json。
 """
 import os
 import sys
@@ -32,6 +39,8 @@ from openquantum_sdk import (
     APIError, SchedulerClient, ClientCredentialsAuth, ClientCredentials,
 )
 from openquantum_sdk.models import JobPreparationCreate, JobCreate
+
+import analysis
 
 HERE = pathlib.Path(__file__).resolve().parent
 LAB = HERE.parent
@@ -304,6 +313,26 @@ def _safe_cancel(client, target_id):
         print(f"WARN: cancel_job 失敗: {type(e).__name__}", flush=True)
 
 
+def _write_json(filename, obj):
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / filename).write_text(json.dumps(obj, indent=2, default=str))
+
+
+def collect_execution_metrics(final, created_at, wall_s):
+    """JobRead 上可得的執行資訊；SDK 沒有的欄位（如 QPU 時間）從 extra 原樣保留。"""
+    proof = getattr(final, "proof", None)
+    return {
+        "created_at_utc": created_at.isoformat(),
+        "completed_seen_at_utc": datetime.now(timezone.utc).isoformat(),
+        "wall_clock_seconds": round(wall_s, 3),
+        "submitted_at": getattr(final, "submitted_at", None),
+        "message": getattr(final, "message", None),
+        "transaction_id": getattr(final, "transaction_id", None),
+        "proof": getattr(proof, "__dict__", proof) if proof is not None else None,
+        "api_extra_fields": getattr(final, "extra", None) or {},
+    }
+
+
 def _write_evidence(d):
     OUT.mkdir(parents=True, exist_ok=True)
     d.update({
@@ -326,7 +355,13 @@ def run(client, cap_credits, shots_cap, default_backend):
     if not dry_run and factor is None:
         abort("未設 OQ_CREDIT_USD（USD per 1 credit），拒絕真跑；請先 dry-run 校準匯率")
     org_id = require_org()
-    program = CIRCUIT_WHITELIST[circuit].read_text().encode("utf-8")
+    qasm_text = CIRCUIT_WHITELIST[circuit].read_text()
+    program = qasm_text.encode("utf-8")
+    try:                                  # 假設在送出前就固定（pre-registered），不看資料再調
+        hypothesis = analysis.hypothesis_for(circuit, qasm_text)
+    except ValueError as e:
+        abort(f"無法由 QASM 算出理想分佈／假設: {e}")
+    not_run = {"verdict": "not_run", "reason": "dry run: no job was executed, so there are no counts"}
     subcat = (os.environ.get("OQ_JOB_SUBCATEGORY_ID") or "").strip() or DEFAULT_SUBCATEGORY
     strict_all = os.environ.get("OQ_QUOTE_STRICT_ALL") == "1"
     name = f"pqc-study-{circuit}-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
@@ -360,6 +395,7 @@ def run(client, cap_credits, shots_cap, default_backend):
                     "expected_public_usd": expected_public,
                     "expected_private_usd": expected_private,
                     "dry_run": True, "job_id": None,
+                    "hypothesis": hypothesis, "analysis": not_run,
                 })
                 print(
                     f"DRY-RUN (quote-only): 最便宜 combo = {cheapest} credits；"
@@ -389,10 +425,11 @@ def run(client, cap_credits, shots_cap, default_backend):
                 "credit_usd": factor,
                 "converted_usd": converted,
                 "dry_run": dry_run,
+                "hypothesis": hypothesis,
             }
 
             if dry_run:
-                _write_evidence({**evidence, "job_id": None})
+                _write_evidence({**evidence, "job_id": None, "analysis": not_run})
                 print(
                     f"DRY-RUN: 報價 {total} credits <= 上限 {cap_credits}，"
                     f"已寫 evidence，未 create_job（prep 無 cancel API，無 job 可取消）",
@@ -406,21 +443,51 @@ def run(client, cap_credits, shots_cap, default_backend):
                 queue_priority_id=qp.queue_priority_id,
             ))
             job_id = job.id
+            created_at = datetime.now(timezone.utc)
+            t0 = time.monotonic()
             final = client.wait_for_job(
                 job_id, timeout=JOB_TIMEOUT_S,
                 raise_on_failure=False, raise_on_timeout=False,
             )
+            wall_s = time.monotonic() - t0
             status = getattr(final, "status", None)
-            counts = None
+            execution = collect_execution_metrics(final, created_at, wall_s)
+            counts, analysis_result = None, {"verdict": "inconclusive", "reason": f"job status {status}"}
             if status == "Completed" and getattr(final, "output_data_url", None):
-                counts = client.download_job_output(final)
+                try:
+                    raw = client.download_job_output(final)
+                except Exception as e:                       # 已付費的 job：保留 evidence，不讓下載錯誤吞掉
+                    raw = None
+                    analysis_result = {"verdict": "inconclusive", "reason": f"download failed: {type(e).__name__}"}
+                if raw is not None:
+                    _write_json("raw_output.json", raw)
+                    execution["raw_output_file"] = "raw_output.json"
+                    counts, path = analysis.extract_counts(raw, hypothesis["n_qubits"])
+                    if counts is None:
+                        analysis_result = {
+                            "verdict": "inconclusive",
+                            "reason": "output format not recognised; see raw_output.json",
+                        }
+                    else:
+                        execution["counts_json_path"] = path
+                        analysis_result = analysis.analyze(hypothesis, counts)
+                if getattr(final, "calibration_data_url", None):
+                    try:
+                        _write_json("calibration.json", client.download_job_calibration(final))
+                        execution["calibration_file"] = "calibration.json"
+                    except Exception as e:
+                        execution["calibration_error"] = type(e).__name__
             elif status not in ("Completed", "Failed", "Canceled"):
                 print(f"WARN: job {job_id} 逾時仍為 {status}，取消以免掛單", flush=True)
                 _safe_cancel(client, job_id)
-            _write_evidence({**evidence, "job_id": job_id, "status": status, "counts": counts})
+            _write_evidence({
+                **evidence, "job_id": job_id, "status": status, "counts": counts,
+                "execution": execution, "analysis": analysis_result,
+            })
             print(
                 f"OK: job={job_id} status={status} backend={backend} "
-                f"shots={shots} circuit={circuit} combo_total={total} credits",
+                f"shots={shots} circuit={circuit} combo_total={total} credits "
+                f"verdict={analysis_result.get('verdict')} p={analysis_result.get('p_value')}",
                 flush=True,
             )
         except APIError as e:

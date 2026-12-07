@@ -27,6 +27,10 @@ on:
         description: "單次上限（credits，正數，單位不是 USD）。dry_run=1 時可留空＝quote-only 只拿報價；dry_run=0 真跑必填，否則 abort。"
         required: false
         default: ""
+      credit_usd:
+        description: "USD per 1 credit（真跑必填；runner 用來做 Public 定價 ±20% 核對）。dry_run=1 可留空。"
+        required: false
+        default: ""
 
 permissions:
   contents: read                           # 最小權限
@@ -46,6 +50,7 @@ jobs:
       # 報價單位是 credits，不猜 USD→credits 匯率。dry-run 留空＝quote-only；真跑空白則 runner fail-closed abort。
       OQ_SINGLE_RUN_CAP_CREDITS: ${{ github.event.inputs.cap_credits }}
       OQ_DRY_RUN: ${{ github.event.inputs.dry_run }}
+      OQ_CREDIT_USD: ${{ github.event.inputs.credit_usd }}
       OQ_SHOTS_HARD_CAP: "1024"
       OQ_DEFAULT_BACKEND: "rigetti:cepheus-1-108q"
     steps:
@@ -57,6 +62,8 @@ jobs:
           python-version: "3.11"
       - name: Install SDK (pinned + hashes)
         run: pip install --no-cache-dir --require-hashes -r pqc-study/04-openquantum-real/runner/requirements.txt
+      - name: Offline mock tests (no network, no secrets)
+        run: python pqc-study/04-openquantum-real/runner/mock_test.py
       - name: Run with quote pre-flight (fail-closed)
         env:
           OPENQUANTUM_CLIENT_ID: ${{ secrets.OPENQUANTUM_CLIENT_ID }}
@@ -111,13 +118,13 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          src="$RUNNER_TEMP/evidence/evidence.json"
-          if [ ! -f "$src" ]; then echo "沒有 evidence.json，不入庫"; exit 0; fi
+          srcdir="$RUNNER_TEMP/evidence"
+          if [ ! -f "$srcdir/evidence.json" ]; then echo "沒有 evidence.json，不入庫"; exit 0; fi
           stamp="$(date -u +%Y%m%dT%H%M%SZ)"
           dir="pqc-study/04-openquantum-real/evidence/${stamp}_run${RUN_ID}-${RUN_ATTEMPT}"
           branch="evidence/openquantum-run${RUN_ID}-${RUN_ATTEMPT}"
           mkdir -p "$dir"
-          cp "$src" "$dir/evidence.json"
+          cp "$srcdir"/*.json "$dir/"           # evidence.json + raw_output.json / calibration.json（若有）
           python3 - "$dir/evidence.json" "$RUN_URL" > "$RUNNER_TEMP/pr-body.md" <<'PY'
           import json, sys
           d = json.load(open(sys.argv[1]))
@@ -129,6 +136,21 @@ jobs:
           for k in keys:
               if k in d:
                   print(f"| {k} | `{d[k]}` |")
+          h, a = d.get("hypothesis") or {}, d.get("analysis") or {}
+          print("\n### Hypothesis (pre-registered)\n")
+          print(h.get("claim", "n/a"))
+          if h.get("caveat"):
+              print(f"\n> {h['caveat']}")
+          print("\n### Result\n")
+          print("| metric | value |\n|---|---|")
+          for k in ("verdict", "reason", "p_value", "success_rate", "success_rate_ci95_wilson",
+                    "total_variation_distance", "hellinger_fidelity", "shots_counted"):
+              if k in a:
+                  print(f"| {k} | `{a[k]}` |")
+          x = d.get("execution") or {}
+          for k in ("wall_clock_seconds", "submitted_at", "transaction_id"):
+              if x.get(k) is not None:
+                  print(f"| {k} | `{x[k]}` |")
           PY
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

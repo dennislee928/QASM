@@ -417,6 +417,114 @@ def _():
     assert c.prepared.organization_id == "org-b"
 
 
+# ---------------------------------------------------------------------------
+# 假設 / 分析 / 執行指標
+# ---------------------------------------------------------------------------
+import analysis
+
+
+class OutputClient(MockClient):
+    """自訂 download_job_output 回傳值（或例外）的 mock。"""
+
+    def __init__(self, quote, output=None, output_exc=None, **kw):
+        super().__init__(quote, **kw)
+        self.output, self.output_exc = output, output_exc
+
+    def download_job_output(self, job):
+        _bind("download_job_output", job)
+        self.calls.append("download")
+        if self.output_exc:
+            raise self.output_exc
+        return self.output
+
+
+def real(c, **env):
+    return execute(c, OQ_DRY_RUN="0", OQ_CREDIT_USD=factor_for(5, 256), **env)
+
+
+@case("analysis: ideal distributions computed from the QASM files")
+def _():
+    circ = run_real.CIRCUITS
+    exp = {
+        "bell": ({"00": 0.5, "11": 0.5}, 0.5, True),
+        "ghz": ({"000": 0.5, "111": 0.5}, 0.25, True),
+        "grover_small": ({"11": 1.0}, 0.25, True),
+        "qft": ({format(i, "03b"): 0.125 for i in range(8)}, 1.0, False),
+    }
+    for name, (dist, p0, testable) in exp.items():
+        h = analysis.hypothesis_for(name, (circ / f"{name}.qasm").read_text())
+        assert h["ideal_distribution"] == dist, (name, h["ideal_distribution"])
+        assert h["null_p_uniform_noise"] == p0 and h["testable"] is testable, name
+        assert h["success_states_bit_order_symmetric"] is True, name
+
+
+@case("analysis: binomial tail, Wilson CI, count extraction formats")
+def _():
+    assert abs(analysis.binom_sf(5, 10, 0.5) - 638 / 1024) < 1e-12
+    assert analysis.binom_sf(0, 10, 0.3) == 1.0 and analysis.binom_sf(11, 10, 0.3) == 0.0
+    lo, hi = analysis.wilson_ci(50, 100)
+    assert lo < 0.5 < hi and abs((lo + hi) / 2 - 0.5) < 1e-12
+    assert analysis.extract_counts({"00": 3, "11": 1}, 2) == ({"00": 3, "11": 1}, "$")
+    assert analysis.extract_counts({"results": [{"counts": {"0x3": 5, "0x0": 7}}]}, 2) == (
+        {"11": 5, "00": 7}, "$.results[0].counts")
+    assert analysis.extract_counts([[1, 0], [1, 0], [1, 1]], 2) == ({"01": 2, "11": 1}, "$")
+    assert analysis.extract_counts({"foo": "bar"}, 2) == (None, None)
+
+
+@case("real run: evidence has hypothesis, execution metrics and a supported verdict")
+def _():
+    c = MockClient([plan(5)])
+    assert real(c) == 0
+    e = ev()
+    assert e["hypothesis"]["success_states"] == ["00", "11"]
+    a = e["analysis"]
+    assert a["verdict"] == "supported" and a["p_value"] < 1e-70, a
+    assert a["success_rate"] == 1.0 and a["total_variation_distance"] == 0.0
+    assert abs(a["hellinger_fidelity"] - 1.0) < 1e-12
+    x = e["execution"]
+    assert x["wall_clock_seconds"] >= 0 and x["counts_json_path"] == "$"
+    assert (run_real.OUT / "raw_output.json").exists()
+
+
+@case("real run: uniform-noise counts → not_supported; qft → not_testable")
+def _():
+    c = OutputClient([plan(5)], output={"00": 64, "01": 64, "10": 64, "11": 64})
+    assert real(c) == 0
+    a = ev()["analysis"]
+    assert a["verdict"] == "not_supported" and a["p_value"] > 0.4, a
+    out = {format(i, "03b"): 32 for i in range(8)}
+    c = OutputClient([plan(5)], output=out)
+    assert real(c, INPUT_CIRCUIT="qft") == 0
+    a = ev()["analysis"]
+    assert a["verdict"] == "not_testable" and "p_value" not in a
+    assert a["total_variation_distance"] == 0.0
+
+
+@case("real run: unrecognised output / download error → inconclusive, evidence kept, no cancel")
+def _():
+    c = OutputClient([plan(5)], output={"weird": "format"})
+    assert real(c) == 0
+    e = ev()
+    assert e["analysis"]["verdict"] == "inconclusive" and e["counts"] is None
+    assert json.loads((run_real.OUT / "raw_output.json").read_text()) == {"weird": "format"}
+    c = OutputClient([plan(5)], output_exc=ValueError("not json"))
+    assert real(c) == 0
+    e = ev()
+    assert e["analysis"]["verdict"] == "inconclusive" and "download failed" in e["analysis"]["reason"]
+    assert e["job_id"] == "job-1" and not any(x.startswith("cancel") for x in c.calls), c.calls
+
+
+@case("dry runs: evidence states the hypothesis and analysis=not_run")
+def _():
+    c = MockClient([plan(5)])
+    assert execute(c, OQ_SINGLE_RUN_CAP_CREDITS=None, OQ_DRY_RUN="1") == 0
+    e = ev()
+    assert e["hypothesis"]["claim"].startswith("H1") and e["analysis"]["verdict"] == "not_run"
+    c = MockClient([plan(5)])
+    assert execute(c, OQ_DRY_RUN="1") == 0
+    assert ev()["analysis"]["verdict"] == "not_run"
+
+
 if __name__ == "__main__":
     for n, ok, msg in results:
         print(("PASS" if ok else "FAIL"), "-", n, ("" if ok else f"\n      {msg}"))
