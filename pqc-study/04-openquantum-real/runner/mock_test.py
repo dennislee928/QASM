@@ -347,9 +347,27 @@ def _():
     c = MockClient([plan(5)])
     assert execute(c, OQ_SINGLE_RUN_CAP_CREDITS=None, OQ_SINGLE_RUN_CAP_USD="0.50") == 1
     assert c.calls == []
-    assert execute(c, OQ_SINGLE_RUN_CAP_CREDITS=None) == 1 and c.calls == []
+    assert execute(c, OQ_SINGLE_RUN_CAP_CREDITS=None, OQ_SINGLE_RUN_CAP_USD="0.50",
+                   OQ_DRY_RUN="1") == 1 and c.calls == []
+    assert execute(c, OQ_SINGLE_RUN_CAP_CREDITS=None, OQ_DRY_RUN="0",
+                   OQ_CREDIT_USD=factor_for(5, 256)) == 1 and c.calls == []
     for bad in ("nan", "inf", "-1", "0", "abc"):
         assert execute(c, OQ_SINGLE_RUN_CAP_CREDITS=bad) == 1 and c.calls == [], bad
+
+
+@case("no cap + dry-run → quote-only evidence (no create_job, no cancel); no cap + real → abort")
+def _():
+    for val in (None, "1", ""):
+        c = MockClient([plan(5, (0, 3), "pub"), plan(9, (0,), "priv", "Private")])
+        assert execute(c, OQ_SINGLE_RUN_CAP_CREDITS=None, OQ_DRY_RUN=val) == 0, val
+        assert c.calls == ["upload", "prepare", "quote"], (val, c.calls)
+        e = ev()
+        assert e["quote_only"] is True and e["cap_credits"] is None
+        assert e["cheapest_combo_total"] == 5 and e["job_id"] is None and e["dry_run"] is True
+        assert len(e["quote"]) == 2
+    c = MockClient([plan(5)])
+    assert execute(c, OQ_SINGLE_RUN_CAP_CREDITS="", OQ_DRY_RUN="0",
+                   OQ_CREDIT_USD=factor_for(5, 256)) == 1 and c.calls == []
 
 
 @case("OQ_CREDIT_USD unset + dry_run='0' → abort (refuse real run, no SDK call)")

@@ -223,3 +223,368 @@ p {
   height: 16px;
   border-radius: 3px;
 }
+
+/* ---------- header + language toggle ---------- */
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.lang-toggle {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.lang-toggle button {
+  background: transparent;
+  border: none;
+  color: var(--foreground);
+  padding: 0.4rem 0.9rem;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.lang-toggle button.active {
+  background: var(--accent);
+  color: #000;
+}
+
+/* ---------- shared bits ---------- */
+h3 {
+  margin: 0.75rem 0 0.5rem;
+  color: var(--accent);
+  font-size: 1.1rem;
+}
+
+h4 {
+  margin: 1.25rem 0 0.4rem;
+  color: var(--foreground);
+}
+
+.card-h {
+  margin-top: 0;
+}
+
+.muted {
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 0.88rem;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.88em;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 0.1rem 0.35rem;
+  border-radius: 4px;
+}
+
+.scene-loading {
+  height: 500px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.5);
+  border-radius: 12px;
+}
+
+.note {
+  border-radius: 8px;
+  padding: 0.6rem 0.9rem;
+  margin: 0.75rem 0;
+  font-size: 0.88rem;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+}
+
+.note.warn {
+  border-color: var(--warning);
+  color: var(--warning);
+  background: rgba(255, 204, 0, 0.08);
+}
+
+.note.ok {
+  border-color: #00ff88;
+  color: #7dffbf;
+  background: rgba(0, 255, 136, 0.06);
+}
+
+.controls.compact {
+  gap: 0.5rem;
+  margin: 0.5rem 0;
+  align-items: center;
+}
+
+.controls.compact button,
+.small-btn {
+  padding: 0.4rem 0.8rem;
+  font-size: 0.85rem;
+}
+
+.small-btn {
+  background: rgba(0, 212, 255, 0.15);
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* ---------- form fields ---------- */
+.field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1rem 1.5rem;
+  margin-top: 1rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.field-label {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.field-help {
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.field-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.field-row input[type="range"] {
+  flex: 1;
+  accent-color: var(--accent);
+}
+
+input[type="number"] {
+  width: 5.5rem;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--foreground);
+  padding: 0.35rem 0.5rem;
+  font-size: 0.9rem;
+}
+
+input[type="number"]:focus {
+  outline: 1px solid var(--accent);
+}
+
+.int-input {
+  width: 4rem !important;
+}
+
+/* ---------- lattice custom basis ---------- */
+.matrix-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  align-items: flex-start;
+}
+
+.vec-input {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+}
+
+.vec-input .int-input {
+  margin-right: 0.3rem;
+}
+
+.u-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 4rem);
+  gap: 0.3rem;
+}
+
+.c-b1 {
+  color: #00ff88;
+  font-weight: 600;
+}
+
+.c-b2 {
+  color: #ff6600;
+  font-weight: 600;
+}
+
+.stats-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.stats-table th,
+.stats-table td {
+  text-align: left;
+  padding: 0.45rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.stats-table th {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.stats-table td.num {
+  font-family: ui-monospace, Menlo, monospace;
+  white-space: nowrap;
+  color: var(--accent);
+}
+
+.meter {
+  display: grid;
+  grid-template-columns: minmax(9rem, auto) 1fr 4rem;
+  gap: 0.75rem;
+  align-items: center;
+  margin: 0.4rem 0;
+  font-size: 0.9rem;
+}
+
+.bar {
+  height: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  overflow: hidden;
+  margin: 0.4rem 0;
+}
+
+.bar > div {
+  height: 100%;
+  background: #ff4d4d;
+  border-radius: 999px;
+  transition: width 0.3s;
+}
+
+.meter .bar > div {
+  background: #ff9f43;
+}
+
+.meter .bar.good > div {
+  background: #00ff88;
+}
+
+/* ---------- LWE ---------- */
+.table-wrap {
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin: 0.5rem 0 1rem;
+}
+
+.lwe-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  font-family: ui-monospace, Menlo, monospace;
+}
+
+.lwe-table th,
+.lwe-table td {
+  padding: 0.3rem 0.6rem;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.lwe-table thead th {
+  position: sticky;
+  top: 0;
+  background: #1a1a1a;
+  font-family: system-ui, sans-serif;
+}
+
+.lwe-table tr.sel td {
+  background: rgba(0, 212, 255, 0.1);
+}
+
+.lwe-table td:nth-child(3) {
+  color: #ff9f43;
+}
+
+.result {
+  margin-top: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-radius: 8px;
+  font-weight: 700;
+}
+
+.result.ok {
+  background: rgba(0, 255, 100, 0.12);
+  color: #00ff64;
+  border: 1px solid #00ff64;
+}
+
+.result.bad {
+  background: rgba(255, 50, 50, 0.12);
+  color: #ff6666;
+  border: 1px solid #ff3232;
+}
+
+.explain-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 300px) 1fr;
+  gap: 1.5rem;
+  align-items: start;
+}
+
+@media (max-width: 720px) {
+  .explain-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.explain {
+  padding-left: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  font-size: 0.92rem;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.ring {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.ring-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  font-size: 0.78rem;
+  color: rgba(255, 255, 255, 0.7);
+  margin-top: 0.5rem;
+}
+
+.ring-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 0.3rem;
+  vertical-align: middle;
+}
+
+.ring-legend i.hollow {
+  border: 2px solid #fff;
+  background: transparent;
+}
