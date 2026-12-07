@@ -1,5 +1,6 @@
 # Open Quantum × qBraid — 真機「證據型」workflow（evidence-only，非 pass/fail gate）
-# 綠燈門檻仍是 Lab 0 的 Aer 本地模擬；此檔只產生真機證據 artifact。
+# 綠燈門檻仍是 Lab 0 的 Aer 本地模擬；此檔只產生真機證據 artifact，
+# 並由 store-evidence job 以 PR 把 evidence.json 送進 pqc-study/04-openquantum-real/evidence/。
 # 「手動在 main 跑」= 此檔必須存在於 default branch(main) 才會出現 Run 鈕，且 ref 選 main。
 name: openquantum-real-evidence
 
@@ -75,3 +76,66 @@ jobs:
           name: openquantum-evidence
           path: pqc-study/04-openquantum-real/out/
           if-no-files-found: ignore
+
+  # 證據入庫：把 evidence.json 以 PR 送進 main（main 有 ruleset：需 PR + review，不能直推）。
+  # 獨立 job、不拿 Environment secret；寫入權限只給這個 job，真機 job 維持 contents: read。
+  # 需 repo 設定 Actions → General →「Allow GitHub Actions to create and approve pull requests」。
+  # 注意：GITHUB_TOKEN 開的 PR 不會觸發其他 workflow，必要檢查 local-sim 不會跑，合併需 admin bypass。
+  store-evidence:
+    needs: real-evidence
+    if: always() && needs.real-evidence.result != 'skipped' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write                      # 推 evidence/* 分支
+      pull-requests: write                 # 開 PR 到 main
+    steps:
+      - name: Download evidence
+        id: dl
+        continue-on-error: true            # 真機 job abort 時沒有 artifact → 不入庫
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: openquantum-evidence
+          path: ${{ runner.temp }}/evidence
+      - name: Checkout main
+        if: steps.dl.outcome == 'success'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1       # v7.0.1
+        with:
+          ref: main
+      - name: Commit evidence and open PR
+        if: steps.dl.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/evidence/evidence.json"
+          if [ ! -f "$src" ]; then echo "沒有 evidence.json，不入庫"; exit 0; fi
+          stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+          dir="pqc-study/04-openquantum-real/evidence/${stamp}_run${RUN_ID}-${RUN_ATTEMPT}"
+          branch="evidence/openquantum-run${RUN_ID}-${RUN_ATTEMPT}"
+          mkdir -p "$dir"
+          cp "$src" "$dir/evidence.json"
+          python3 - "$dir/evidence.json" "$RUN_URL" > "$RUNNER_TEMP/pr-body.md" <<'PY'
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          keys = ["circuit", "backend", "shots", "dry_run", "quote_only", "cap_credits",
+                  "cheapest_combo_total", "combo_total", "plan", "priority", "job_id", "status"]
+          print("Open Quantum real-evidence（evidence-only，非 CI pass/fail gate）\n")
+          print(f"Run: {sys.argv[2]}\n")
+          print("| field | value |\n|---|---|")
+          for k in keys:
+              if k in d:
+                  print(f"| {k} | `{d[k]}` |")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add "$dir"
+          git commit -m "evidence(openquantum): run ${RUN_ID} attempt ${RUN_ATTEMPT}"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "evidence(openquantum): run ${RUN_ID} attempt ${RUN_ATTEMPT}" \
+            --body-file "$RUNNER_TEMP/pr-body.md"
