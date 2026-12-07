@@ -23,7 +23,7 @@ on:
         required: false
         default: "1"
       cap_credits:
-        description: "單次上限（credits，正數）。單位是 credits 不是 USD；不填則 abort。請先 dry-run 看真實報價再填。"
+        description: "單次上限（credits，正數，單位不是 USD）。dry_run=1 時可留空＝quote-only 只拿報價；dry_run=0 真跑必填，否則 abort。"
         required: false
         default: ""
 
@@ -42,7 +42,7 @@ jobs:
     timeout-minutes: 60                     # 真機排隊可能久，設寬
     environment: qasm                       # Required reviewer=dennislee928 放行才拿得到 secret
     env:
-      # 報價單位是 credits，不猜 USD→credits 匯率。數字由 Dennis 用 dry-run 看過真實報價再填；空白則 runner fail-closed abort。
+      # 報價單位是 credits，不猜 USD→credits 匯率。dry-run 留空＝quote-only；真跑空白則 runner fail-closed abort。
       OQ_SINGLE_RUN_CAP_CREDITS: ${{ github.event.inputs.cap_credits }}
       OQ_DRY_RUN: ${{ github.event.inputs.dry_run }}
       OQ_SHOTS_HARD_CAP: "1024"

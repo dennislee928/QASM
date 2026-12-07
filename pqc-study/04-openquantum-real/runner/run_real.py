@@ -12,6 +12,7 @@
 安全防線：
 - 絕不用 submit_job()。
 - 上限只吃 OQ_SINGLE_RUN_CAP_CREDITS（不猜 USD→credits 匯率）。
+  dry-run 且未設上限 → quote-only：upload → prepare → 報價寫 evidence，結束（真跑必須有上限）。
 - dry-run 預設 ON：唯有 OQ_DRY_RUN 的字面值 "0" 才允許 create_job。
   dry-run 路徑：upload → prepare → get_preparation_result → 寫 evidence → 直接結束（prep 無 cancel API，無 job 可取消）。
 - 選最便宜且 combo_total=price+price_increase <= cap 的 (plan, priority)，把該組合的原始 id 交給 create_job。
@@ -82,19 +83,28 @@ def abort(msg):
     raise Abort(1)
 
 
+def is_dry_run():
+    """dry-run 預設 ON：唯有字面值 "0" 才是真跑。"""
+    return os.environ.get("OQ_DRY_RUN", "1") != "0"
+
+
 def read_caps():
-    """上限只吃 credits。不猜匯率。"""
+    """上限只吃 credits。不猜匯率。dry-run 時上限可留空（quote-only 模式，回傳 None）。"""
     raw = (os.environ.get("OQ_SINGLE_RUN_CAP_CREDITS") or "").strip()
+    cap = None
     if not raw:
         if (os.environ.get("OQ_SINGLE_RUN_CAP_USD") or "").strip():
             abort("只有 USD 上限（OQ_SINGLE_RUN_CAP_USD），沒有 OQ_SINGLE_RUN_CAP_CREDITS，且無官方可信的 USD→credits 匯率；拒絕猜測")
-        abort("缺 OQ_SINGLE_RUN_CAP_CREDITS（報價單位是 credits）")
-    try:
-        cap = float(raw)
-    except ValueError:
-        abort("OQ_SINGLE_RUN_CAP_CREDITS 不是數字")
-    if not math.isfinite(cap) or cap <= 0:
-        abort("OQ_SINGLE_RUN_CAP_CREDITS 必須是有限正數")
+        if not is_dry_run():
+            abort("缺 OQ_SINGLE_RUN_CAP_CREDITS（報價單位是 credits）；真跑必填")
+        # dry-run 且無上限 → quote-only：只拿報價寫 evidence，絕不 create_job
+    else:
+        try:
+            cap = float(raw)
+        except ValueError:
+            abort("OQ_SINGLE_RUN_CAP_CREDITS 不是數字")
+        if not math.isfinite(cap) or cap <= 0:
+            abort("OQ_SINGLE_RUN_CAP_CREDITS 必須是有限正數")
     try:
         shots_cap = int(os.environ["OQ_SHOTS_HARD_CAP"])
     except (KeyError, ValueError):
@@ -310,7 +320,9 @@ def run(client, cap_credits, shots_cap, default_backend):
     backend, shots, circuit = resolve_inputs(shots_cap, default_backend)
     expected_public, expected_private = expected_costs(backend, shots)
     factor = read_credit_usd()
-    dry_run = os.environ.get("OQ_DRY_RUN", "1") != "0"
+    dry_run = is_dry_run()
+    if cap_credits is None and not dry_run:
+        abort("真跑必須有 OQ_SINGLE_RUN_CAP_CREDITS")
     if not dry_run and factor is None:
         abort("未設 OQ_CREDIT_USD（USD per 1 credit），拒絕真跑；請先 dry-run 校準匯率")
     org_id = require_org()
@@ -330,6 +342,31 @@ def run(client, cap_credits, shots_cap, default_backend):
                 submitted_with="sdk", input_format="qasm",
             ))
             result = poll_preparation(client, prep.id)
+
+            if cap_credits is None:      # quote-only dry-run：無上限可比，只記錄報價
+                combos = [
+                    float(getattr(p, "price", 0) or 0) + float(getattr(q, "price_increase", 0) or 0)
+                    for p in (result.quote or [])
+                    for q in (getattr(p, "queue_priorities", None) or [])
+                    if _num_ok(getattr(p, "price", None)) and _num_ok(getattr(q, "price_increase", None))
+                ]
+                cheapest = min(combos) if combos else None
+                _write_evidence({
+                    "backend": backend, "shots": shots, "circuit": circuit,
+                    "preparation_id": prep.id, "cap_credits": None,
+                    "quote_only": True,
+                    "quote": quote_as_dicts(result.quote),
+                    "cheapest_combo_total": cheapest,
+                    "expected_public_usd": expected_public,
+                    "expected_private_usd": expected_private,
+                    "dry_run": True, "job_id": None,
+                })
+                print(
+                    f"DRY-RUN (quote-only): 最便宜 combo = {cheapest} credits；"
+                    f"未設上限，未 create_job。請依此填 cap_credits 再跑",
+                    flush=True,
+                )
+                return
 
             plan, qp, total = pick_plan(result.quote, cap_credits, strict_all)
             if not plan.execution_plan_id or not qp.queue_priority_id:

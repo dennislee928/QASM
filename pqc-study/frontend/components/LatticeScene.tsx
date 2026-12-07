@@ -6,9 +6,8 @@ import { OrbitControls, Line, Text } from "@react-three/drei";
 import * as THREE from "three";
 
 interface LatticeSceneProps {
-  goodBasis: number[][];
-  badBasis: number[][];
-  showBadBasis: boolean;
+  basis: number[][];
+  highlightBad: boolean;
 }
 
 function Arrow({
@@ -40,22 +39,30 @@ function Arrow({
 
 function LatticePoints({
   basis,
-  range = 4,
+  radius = 10,
 }: {
   basis: number[][];
-  range?: number;
+  radius?: number;
 }) {
+  // Enumerate every lattice point inside the square window [-radius, radius]²,
+  // whatever the basis looks like. Coefficients c = B⁻ᵀ·p are bounded by the
+  // inverse's row sums times the window radius.
   const points = useMemo(() => {
+    const [[a, b], [c, d]] = basis;
+    const D = a * d - b * c;
     const pts: [number, number, number][] = [];
-    for (let i = -range; i <= range; i++) {
-      for (let j = -range; j <= range; j++) {
-        const x = i * basis[0][0] + j * basis[1][0];
-        const y = i * basis[0][1] + j * basis[1][1];
-        pts.push([x, y, 0]);
+    if (D === 0) return pts;
+    const lim1 = Math.min(60, Math.ceil(((Math.abs(d) + Math.abs(c)) * radius) / Math.abs(D)) + 1);
+    const lim2 = Math.min(60, Math.ceil(((Math.abs(b) + Math.abs(a)) * radius) / Math.abs(D)) + 1);
+    for (let i = -lim1; i <= lim1; i++) {
+      for (let j = -lim2; j <= lim2; j++) {
+        const x = i * a + j * c;
+        const y = i * b + j * d;
+        if (Math.abs(x) <= radius && Math.abs(y) <= radius) pts.push([x, y, 0]);
       }
     }
     return pts;
-  }, [basis, range]);
+  }, [basis, radius]);
 
   return (
     <group>
@@ -117,14 +124,14 @@ function BasisVectors({ basis }: { basis: number[][] }) {
         fontSize={0.4}
         color="#00ff88"
       >
-        b₁
+        b1
       </Text>
       <Text
         position={[b2[0] / 2 - 0.3, b2[1] / 2 + 0.3, 0]}
         fontSize={0.4}
         color="#ff6600"
       >
-        b₂
+        b2
       </Text>
     </group>
   );
@@ -185,7 +192,7 @@ function Scene({
 
       <RotatingGroup autoRotate={false}>
         <AxisHelper />
-        <LatticePoints basis={basis} range={4} />
+        <LatticePoints basis={basis} radius={10} />
         <Parallelepiped
           basis={basis}
           color={showBadBasis ? "#ff4444" : "#00d4ff"}
@@ -204,12 +211,7 @@ function Scene({
   );
 }
 
-export default function LatticeScene({
-  goodBasis,
-  badBasis,
-  showBadBasis,
-}: LatticeSceneProps) {
-  const activeBasis = showBadBasis ? badBasis : goodBasis;
+export default function LatticeScene({ basis, highlightBad }: LatticeSceneProps) {
 
   return (
     <Canvas
@@ -221,7 +223,7 @@ export default function LatticeScene({
       }}
       style={{ background: "#0a0a0a" }}
     >
-      <Scene basis={activeBasis} showBadBasis={showBadBasis} />
+      <Scene basis={basis} showBadBasis={highlightBad} />
     </Canvas>
   );
 }
