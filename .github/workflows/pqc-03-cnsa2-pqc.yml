@@ -11,6 +11,9 @@ on:
       - '.github/workflows/pqc-03-cnsa2-pqc.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   test-and-demo:
     name: CNSA 2.0 PQC Tests & Demo
@@ -18,10 +21,10 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff  # v5.6.0
         with:
           go-version: '1.25'
 

@@ -27,7 +27,7 @@
 
 ### 1.1 核心定調（先講結論）
 
-- **沒有任何演算法攻破 Bitcoin。**
+- **沒有任何公開演算法攻破 Bitcoin。**
 - Bitcoin 真正的量子威脅是 **Shor 對 secp256k1 上 ECDSA／Schnorr 簽章**的攻擊（威脅「所有權」），**不是 SHA-256**（Grover 只有 √ 加速，威脅的是「挖礦」也只是削弱）。
 - 能執行此攻擊的 CRQC 目前**不存在**；公開的資源估計見 §1.5。
 - **削弱 ≠ 攻破。**
@@ -127,7 +127,7 @@ Shor 需要**公鑰**才能算出私鑰。Bitcoin 中公鑰何時可見？
 
 | 主張 | 修正後事實 | 來源 |
 |---|---|---|
-| 「量子破解演算法導致比特幣暴跌」 | 無任何演算法攻破比特幣。BTC 於 12/2 後由約 $59,000 跌至 12/4 晚的 $41,717（約 −30%），可量測的賣壓多為強制平倉：Hyperliquid 至 12/5 12:00 UTC 強平約 $1.9B、借貸協定清算約 $1.07B | [Bitquery](https://bitquery.io/investigations/bitcoin-crash-quantum-warning-liquidations) |
+| 「量子破解演算法導致比特幣暴跌」 | 無任何公開演算法攻破比特幣。BTC 於 12/2 後由約 $59,000 跌至 12/4 晚的 $41,717（約 −30%），可量測的賣壓多為強制平倉：Hyperliquid 至 12/5 12:00 UTC 強平約 $1.9B、借貸協定清算約 $1.07B | [Bitquery](https://bitquery.io/investigations/bitcoin-crash-quantum-warning-liquidations) |
 | 「NSA/CISA/白宮要求聯邦機構限期完成遷移」（ANALYSIS.md） | ANALYSIS.md 把 12/2 advisory 說成設了聯邦期限是錯的；**12/2 advisory 對象是 NSS、沒有新期限**。**聯邦期限來自 2026-06 的 EO 14412**，適用 non-NSS 系統（HVA／high impact：2030-12-31 key establishment、2031-12-31 signatures）。同日 NSA/CISA/ONCD 聯合聲明：這些進展「**do not present an immediate and widespread threat**」 | [NSA](https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/)、[EO 14412](https://www.whitehouse.gov/presidential-actions/2026/06/securing-the-nation-against-advanced-cryptographic-attacks/)、[VentureBeat](https://venturebeat.com/security/nsa-cites-ai-discoveries-in-encryption-warning-as-a-cryptographer-says-the-threat-may-not-require-quantum-computers) |
 | 「P=BQP 意味量子電腦可高效解所有 NP 問題」（ANALYSIS.md） | **錯誤定義**。P=BQP 意指古典電腦能有效解量子電腦能解的問題。Shkreli 宣稱 OpenAI 證明 P=BQP，Dan Roberts、Mark Chen 公開否認 | [The Decoder](https://the-decoder.com/openai-denies-martin-shkrelis-unsupported-claim-of-a-pbqp-proof-that-could-threaten-rsa-and-bitcoin-encryption/)、[OfficeChai](https://officechai.com/ai/openais-mark-chen-denies-martin-shkrelis-claims-that-openai-has-proved-pbqp/) |
 | Anthropic lattice 論文（11/30） | 針對某些 module-lattice 問題的量子演算法；CIRG 評估套用到 ML-KEM／ML-DSA 時規模 *galactic*，建議繼續遷移；與 Bitcoin（不用格密碼）無直接關係 | [CIRG](https://cirg.org/statements/1/) |

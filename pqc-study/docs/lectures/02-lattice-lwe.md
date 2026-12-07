@@ -13,7 +13,7 @@
 3. 說明 SVP、CVP、BDD 這三個格問題，以及「exact 版 NP-hard」與「密碼學用的 approximate 版」的差別。
 4. 寫出 LWE 問題，解釋**為什麼加一點小雜訊就讓高斯消去法失效**，以及 LWE 與 q-ary lattice 上 BDD 的對應。
 5. 手算 Regev 風格的 toy LWE 加解密，推導**解密正確的條件**（雜訊總和 < q/4）。
-6. 解釋為什麼目前沒有已知量子演算法能有效解 LWE（相對於 Shor 對 RSA/ECC），以及 2026-11 Anthropic lattice 論文的實際影響範圍。
+6. 解釋為什麼在 NIST 標準參數下目前沒有已知量子演算法能有效解 LWE／Module-LWE。
 
 ## 前置知識
 
