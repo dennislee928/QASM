@@ -3,6 +3,7 @@ test that answers that question, and a plain-language reading of the result (en 
 
 `counts` passed to evaluate() are already in c[n-1]...c[0] order (analysis.py normalises
 them with the order marker). The marker is the highest classical bit, i.e. key[0].
+chsh has no marker: its mirrored readout (pair k -> c[k], c[7-k]) is order-independent.
 Standard library only.
 """
 import math
@@ -13,6 +14,7 @@ BV_SECRET = "10110"          # keep in sync with circuits/make_circuits.py
 GROVER_MARKED = "110"
 SHOR_N, SHOR_A, SHOR_BITS = 15, 7, 3
 CHSH_SIGNS = (1, 1, 1, -1)   # S = E00 + E01 + E10 - E11
+NO_MARKER = {"chsh"}
 TSIRELSON = 2 * math.sqrt(2)
 
 
@@ -108,13 +110,17 @@ def evaluate(circuit, counts):
     total = sum(counts.values())
     if not total:
         return {"verdict": "inconclusive", "reason": "no shots"}
-    base = {"marker_one_rate": _marker_rate(counts, total)}
-    data = _strip_marker(counts)
+    if circuit in NO_MARKER:
+        base, data = {}, dict(counts)
+    else:
+        base = {"marker_one_rate": _marker_rate(counts, total)}
+        data = _strip_marker(counts)
 
     if circuit == "chsh":
         Es, terms = [], []
         for k in range(4):
-            same = sum(v for s, v in data.items() if s[-1 - 2 * k] == s[-2 - 2 * k])
+            # c[j] is s[7 - j]; pair k sits in c[k] and c[7-k] -> s[7-k] and s[k]
+            same = sum(v for s, v in data.items() if s[7 - k] == s[k])
             E = (2 * same - total) / total
             Es.append(E)
             terms.append((1 - E * E) / total)

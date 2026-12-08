@@ -4,6 +4,7 @@
 import inspect, json, os, sys, tempfile, pathlib, traceback
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import run_real
+import preflight
 from openquantum_sdk import SchedulerClient, APIError
 from openquantum_sdk.models import (
     ErrorResponse, JobPreparationResponse, JobPreparationResultResponse, JobRead,
@@ -544,6 +545,93 @@ def _():
     assert e["circuit"] == "shor15" and e["hypothesis"]["lesson"]["title"].startswith("Shor")
     lr = e["analysis"]["lesson_result"]
     assert lr["verdict"] == "factored_15" and lr["explanation"]["en"]
+
+
+def _cal_doc(n=108, offline=(8,), unmeasured=(37,)):
+    qubits = {}
+    for i in range(n):
+        if i in offline:
+            continue
+        status = {"status": "unmeasured", "value": 0.5} if i in unmeasured else {"value": 0.999}
+        qubits[f"${i}"] = {"benchmarks": [{"protocol": "rb", "fidelity": status}]}
+    return {"device": {"num_qubits": n, "coupling_map": []}, "snapshot": {"captured_at": "2026-12-09T00:00:00Z"},
+            "qubits": qubits}
+
+
+class CalClient(OutputClient):
+    def __init__(self, quote, doc, **kw):
+        super().__init__(quote, **kw)
+        self.doc, self.uploaded = doc, None
+
+    def get_backend_class(self, identifier):
+        self.calls.append("backend_class")
+        return {"calibration_data_url": "https://cal.example/snapshot.json"}
+
+    def upload_job_input(self, file_content=None, file_path=None):
+        self.uploaded = file_content.decode()
+        return super().upload_job_input(file_content=file_content)
+
+
+def _with_cal(doc, fn):
+    orig = preflight._http_get_json
+    preflight._http_get_json = lambda url: doc
+    try:
+        return fn()
+    finally:
+        preflight._http_get_json = orig
+
+
+@case("cap below 1 credit (e.g. 0.245 = the USD estimate) aborts before any SDK call, with a hint")
+def _():
+    c = MockClient([plan(5)])
+    assert execute(c, OQ_DRY_RUN="0", OQ_SINGLE_RUN_CAP_CREDITS="0.245", OQ_CREDIT_USD="0.245") == 1
+    assert c.calls == []
+    assert "0.245" in preflight.cap_hint(0.245) and "USD" in preflight.cap_hint(0.245)
+
+
+@case("pre-flight: every teaching circuit fits on today's chip with $8 offline, unchanged")
+def _():
+    for name in ("chsh", "bv_secret", "grover3", "shor15", "bell"):
+        h, ideal = _ideal_counts(name, 256)
+        c = CalClient([plan(5)], _cal_doc(), output=ideal)
+        assert _with_cal(c.doc, lambda: real(c, INPUT_CIRCUIT=name)) == 0, name
+        assert c.uploaded == run_real.CIRCUIT_WHITELIST[name].read_text(), name
+        e = ev()
+        assert e["preflight"]["calibration"]["offline"] == [8] and e["preflight"]["layout"] == list(range(h["n_qubits"]))
+
+
+@case("pre-flight: offline low qubit -> circuit is moved, ideal output unchanged, analysis still right")
+def _():
+    h, ideal = _ideal_counts("bv_secret", 256)
+    c = CalClient([plan(5)], _cal_doc(offline=(3,)), output=ideal)
+    assert _with_cal(c.doc, lambda: real(c, INPUT_CIRCUIT="bv_secret")) == 0
+    assert "qreg q[8];" in c.uploaded and "q[3]" not in c.uploaded.split("creg")[1]
+    e = ev()
+    assert e["preflight"]["layout"] == [0, 1, 2, 4, 5, 6, 7], e["preflight"]
+    moved, _ = analysis.ideal_distribution(c.uploaded)
+    assert moved == analysis.ideal_distribution(run_real.CIRCUIT_WHITELIST["bv_secret"].read_text())[0]
+    assert e["analysis"]["lesson_result"]["verdict"] == "secret_recovered"
+
+
+@case("pre-flight: unmeasured qubits are avoided; no calibration -> unchanged; too few qubits -> abort")
+def _():
+    m, _ = preflight.plan_layout(4, [0, 1, 2, 3, 4, 5], avoid=[1])
+    assert m == [0, 1, 2, 3]                      # identity still wins when all offered
+    m, _ = preflight.plan_layout(4, [0, 1, 3, 4, 5], avoid=[1])
+    assert m == [0, 3, 4, 5]
+    assert preflight.plan_layout(4, [0, 1, 2])[0] is None
+    text, rep = preflight.prepare_program(MockClient([plan(5)]), "x", "qreg q[2];", 2)
+    assert text == "qreg q[2];" and rep["calibration"] is None
+    c = CalClient([plan(5)], _cal_doc(n=4, offline=(0, 1, 2)))
+    assert _with_cal(c.doc, lambda: real(c, INPUT_CIRCUIT="bell")) == 1
+    assert "upload" not in c.calls
+
+
+@case("preparation error '$8 not offered' is explained as a qubit, not a price")
+def _():
+    msg = preflight.explain_preparation_failure("Qubit $8 is not offered by the current calibration.")
+    assert "PHYSICAL QUBIT 8" in msg and "not a price" in msg and "Nothing was charged" in msg
+    assert preflight.explain_preparation_failure("other") == "other"
 
 
 @case("analysis: binomial tail, Wilson CI, count extraction formats")

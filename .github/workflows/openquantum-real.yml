@@ -20,15 +20,15 @@ on:
         required: false
         default: "256"
       dry_run:
-        description: "1＝只拿報價、不 create_job（第一次請先開，用來校準 credits 上限）"
+        description: "1 = free check only: calibration + quote, no job, nothing charged (run this first; the run summary shows the quote and the cap to use). 0 = real run."
         required: false
         default: "1"
       cap_credits:
-        description: "單次上限（credits）。留空＝用 Environment qasm 的變數 OQ_SINGLE_RUN_CAP_CREDITS；兩者皆空：dry_run=1 只拿報價，dry_run=0 abort。"
+        description: "Spending cap in CREDITS, not dollars. Whole number >= 1 (256 shots quoted 1 credit), e.g. 2. Blank = Environment variable OQ_SINGLE_RUN_CAP_CREDITS. Values below 1 are rejected before anything is sent."
         required: false
         default: ""
       credit_usd:
-        description: "USD per 1 credit（選填，只用來擋超收）。留空＝用 Environment qasm 的變數 OQ_CREDIT_USD；皆空＝不做 USD 核對。"
+        description: "Optional: dollar value of ONE credit (not the job price), only used to block overcharging. Blank = Environment variable OQ_CREDIT_USD, or no check."
         required: false
         default: ""
 

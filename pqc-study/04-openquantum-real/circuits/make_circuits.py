@@ -6,9 +6,12 @@ Every circuit:
 - uses only qelib1 gates that analysis.py can simulate (h x ry t tdg cx cu1),
   with Toffoli / Fredkin decomposed by hand so nothing depends on the provider's
   gate library;
-- has an "order marker" qubit that is always |1> and is measured into the
-  highest classical bit. Open Quantum does not document the bit order of its
-  output, so analysis.py uses the marker to detect it from the data itself.
+- is robust to the (undocumented) bit order of Open Quantum's output: either
+  an "order marker" qubit that is always |1> and is measured into the highest
+  classical bit (analysis.py detects the order from it), or, for chsh, a
+  mirrored readout whose result is the same in both orders (no extra qubit).
+- uses as few qubits as possible: run_real.py moves circuits off qubits that
+  today's calibration does not offer, and fewer qubits means fewer ways to fail.
 """
 import math
 import pathlib
@@ -50,17 +53,21 @@ class Qasm:
 
 
 def chsh():
-    # 4 Bell pairs on q0..q7, each measured with a different CHSH setting; q8 = order marker.
+    # 4 Bell pairs on q0..q7, each measured with a different CHSH setting. No marker:
+    # pair k is read into c[k] (Alice) and c[7-k] (Bob), a mirrored layout, so
+    # reversing the bit order maps every pair onto itself and only swaps Alice/Bob,
+    # which leaves E = P(same) - P(different) unchanged.
     settings = [("a0", 0.0, "b0", math.pi / 4), ("a0", 0.0, "b1", -math.pi / 4),
                 ("a1", math.pi / 2, "b0", math.pi / 4), ("a1", math.pi / 2, "b1", -math.pi / 4)]
-    c = Qasm(9, 9, [
+    c = Qasm(8, 8, [
         "CHSH Bell test: does the device produce correlations no classical system can?",
         "Four copies of |Phi+> = (|00>+|11>)/sqrt2, one per CHSH measurement setting, all in one shot.",
         "Alice measures at angle a in {0, pi/2}, Bob at b in {pi/4, -pi/4} (X-Z plane, via ry(-angle)).",
         "E(a,b) = P(same) - P(different) = cos(a-b) ideally.",
         "S = E(a0,b0) + E(a0,b1) + E(a1,b0) - E(a1,b1).",
         "Any local hidden-variable (classical) model: |S| <= 2.  Quantum maximum: 2*sqrt2 = 2.83.",
-        "Pair k = (q[2k], q[2k+1]) -> (c[2k], c[2k+1]).  q[8] is the order marker -> c[8] (always 1).",
+        "Pair k = (q[2k], q[2k+1]) -> (c[k], c[7-k]): mirrored readout, so the result does not",
+        "depend on the output bit order and no marker qubit is needed (8 qubits total).",
     ])
     for k, (_, a, _, b) in enumerate(settings):
         qa, qb = 2 * k, 2 * k + 1
@@ -71,10 +78,9 @@ def chsh():
             c.g("ry", qa, param=f"{-a:.12f}")
         if b:
             c.g("ry", qb, param=f"{-b:.12f}")
-    c.comment("order marker")
-    c.g("x", 8)
-    for i in range(9):
-        c.measure(i, i)
+    for k in range(4):
+        c.measure(2 * k, k)
+        c.measure(2 * k + 1, 7 - k)
     c.write("chsh")
 
 

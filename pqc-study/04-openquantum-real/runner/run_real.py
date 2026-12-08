@@ -45,6 +45,7 @@ from openquantum_sdk import (
 from openquantum_sdk.models import JobPreparationCreate, JobCreate
 
 import analysis
+import preflight
 
 HERE = pathlib.Path(__file__).resolve().parent
 LAB = HERE.parent
@@ -99,6 +100,7 @@ class Abort(SystemExit):
 
 def abort(msg):
     print(f"ABORT: {msg}", flush=True)
+    preflight.write_summary(f"### ❌ Aborted\n\n{msg}")
     raise Abort(1)
 
 
@@ -124,6 +126,8 @@ def read_caps():
             abort("OQ_SINGLE_RUN_CAP_CREDITS 不是數字")
         if not math.isfinite(cap) or cap <= 0:
             abort("OQ_SINGLE_RUN_CAP_CREDITS 必須是有限正數")
+        if cap < 1:                      # 報價是整數 credits（最少 1）：<1 的上限必然 abort，提早講清楚
+            abort(preflight.cap_hint(cap))
     try:
         shots_cap = int(os.environ["OQ_SHOTS_HARD_CAP"])
     except (KeyError, ValueError):
@@ -292,7 +296,7 @@ def poll_preparation(client, preparation_id, timeout=PREP_TIMEOUT_S, interval=PR
         last = client.get_preparation_result(preparation_id)
         status = getattr(last, "status", None)
         if status == "Failed":
-            abort(f"preparation failed: {getattr(last, 'message', None)}")
+            abort(f"preparation failed: {preflight.explain_preparation_failure(getattr(last, 'message', None))}")
         if status == "Completed":
             return last
         time.sleep(interval)
@@ -372,11 +376,17 @@ def run(client, cap_credits, shots_cap, default_backend):
         abort("真跑必須有 OQ_SINGLE_RUN_CAP_CREDITS")
     org_id = require_org()
     qasm_text = CIRCUIT_WHITELIST[circuit].read_text()
-    program = qasm_text.encode("utf-8")
     try:                                  # 假設在送出前就固定（pre-registered），不看資料再調
         hypothesis = analysis.hypothesis_for(circuit, qasm_text)
     except ValueError as e:
         abort(f"無法由 QASM 算出理想分佈／假設: {e}")
+    # 免費 pre-flight：讀今天的 calibration，把電路移離離線的量子位元（理想分佈不受影響：只換實體編號）
+    program_text, pre = preflight.prepare_program(client, backend, qasm_text, hypothesis["n_qubits"])
+    preflight.write_summary(preflight.preflight_markdown(circuit, backend, shots, pre))
+    if program_text is None:
+        abort(f"pre-flight: {pre.get('layout_note')}")
+    print(f"PRE-FLIGHT: {pre.get('layout_note')} ({pre.get('calibration_note') or 'calibration checked'})", flush=True)
+    program = program_text.encode("utf-8")
     not_run = {"verdict": "not_run", "reason": "dry run: no job was executed, so there are no counts"}
     subcat = (os.environ.get("OQ_JOB_SUBCATEGORY_ID") or "").strip() or DEFAULT_SUBCATEGORY
     strict_all = os.environ.get("OQ_QUOTE_STRICT_ALL") == "1"
@@ -412,8 +422,15 @@ def run(client, cap_credits, shots_cap, default_backend):
                     "expected_public_usd": expected_public,
                     "expected_private_usd": expected_private,
                     "dry_run": True, "job_id": None,
-                    "hypothesis": hypothesis, "analysis": not_run,
+                    "hypothesis": hypothesis, "analysis": not_run, "preflight": pre,
                 })
+                preflight.write_summary(
+                    f"### Quote (dry-run, nothing charged)\n\n"
+                    f"Cheapest Public option: **{cheapest} credits**. Public price-list estimate: "
+                    f"${expected_public:.3f}.\n\nFor the real run set `dry_run = 0` and "
+                    f"`cap_credits = {math.ceil(cheapest) if cheapest is not None else 'n/a'}` or more "
+                    f"(credits, not dollars)."
+                )
                 print(
                     f"DRY-RUN (quote-only): 最便宜 Public combo = {cheapest} credits"
                     f"（Public 定價表估價 ${expected_public:.4f}）；"
@@ -444,10 +461,15 @@ def run(client, cap_credits, shots_cap, default_backend):
                 "converted_usd": converted,
                 "dry_run": dry_run,
                 "hypothesis": hypothesis,
+                "preflight": pre,
             }
 
             if dry_run:
                 _write_evidence({**evidence, "job_id": None, "analysis": not_run})
+                preflight.write_summary(
+                    f"### Quote (dry-run, nothing charged)\n\n**{total} credits** (cap {cap_credits:g}); "
+                    f"Public estimate ${expected_public:.3f}. Ready for `dry_run = 0`."
+                )
                 print(
                     f"DRY-RUN: 報價 {total} credits <= 上限 {cap_credits}"
                     f"（Public 定價表估價 ${expected_public:.4f}），"
@@ -503,6 +525,12 @@ def run(client, cap_credits, shots_cap, default_backend):
                 **evidence, "job_id": job_id, "status": status, "counts": counts,
                 "execution": execution, "analysis": analysis_result,
             })
+            lr = analysis_result.get("lesson_result") or {}
+            preflight.write_summary(
+                f"### Result: job `{job_id}` {status}, {total} credits\n\n"
+                f"Verdict: `{lr.get('verdict') or analysis_result.get('verdict')}`\n\n"
+                + "\n".join(f"- {line}" for line in (lr.get("explanation") or {}).get("en", []))
+            )
             print(
                 f"OK: job={job_id} status={status} backend={backend} "
                 f"shots={shots} circuit={circuit} combo_total={total} credits "
