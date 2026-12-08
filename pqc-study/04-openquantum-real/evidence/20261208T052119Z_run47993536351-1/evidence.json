@@ -1,0 +1,83 @@
+{
+  "backend": "rigetti:cepheus-1-108q",
+  "shots": 256,
+  "circuit": "bell",
+  "preparation_id": "12f384e8-3c4d-403f-a757-f39b5ae57edd",
+  "cap_credits": null,
+  "quote_only": true,
+  "quote": [
+    {
+      "name": "Public Plan",
+      "price": 1,
+      "description": "Free access, public visibility, standard execution",
+      "execution_plan_id": "072f7eb6-574b-4bae-aafa-d3399c4abe7a",
+      "queue_priorities": [
+        {
+          "name": "Standard Queue",
+          "price_increase": 0,
+          "queue_priority_id": "0f7b91a3-d1bf-46fb-af9c-55b77fa72bed",
+          "description": "Normal queue position"
+        },
+        {
+          "name": "Priority Queue",
+          "price_increase": 2,
+          "queue_priority_id": "4ea2b9de-2d20-46d4-b1b5-0b71537a584f",
+          "description": "Move ahead in queue for faster processing"
+        }
+      ]
+    },
+    {
+      "name": "Private Plan",
+      "price": 1,
+      "description": "Hidden execution, priority access, faster processing",
+      "execution_plan_id": "f83fd52f-c691-470f-9521-26b81c4e53bd",
+      "queue_priorities": [
+        {
+          "name": "Standard Queue",
+          "price_increase": 0,
+          "queue_priority_id": "0f7b91a3-d1bf-46fb-af9c-55b77fa72bed",
+          "description": "Normal queue position"
+        },
+        {
+          "name": "Priority Queue",
+          "price_increase": 2,
+          "queue_priority_id": "4ea2b9de-2d20-46d4-b1b5-0b71537a584f",
+          "description": "Move ahead in queue for faster processing"
+        }
+      ]
+    }
+  ],
+  "cheapest_combo_total": 1.0,
+  "cheapest_combo_scope": "Public plans only",
+  "expected_public_usd": 0.24528,
+  "expected_private_usd": 0.49056,
+  "dry_run": true,
+  "job_id": null,
+  "hypothesis": {
+    "circuit": "bell",
+    "n_qubits": 2,
+    "ideal_distribution": {
+      "00": 0.5,
+      "11": 0.5
+    },
+    "success_states": [
+      "00",
+      "11"
+    ],
+    "null_p_uniform_noise": 0.5,
+    "alpha": 0.01,
+    "test": "one-sided exact binomial, H1: P(success) > null_p",
+    "testable": true,
+    "bit_order_assumed": "c[n-1]...c[0] (Qiskit)",
+    "success_states_bit_order_symmetric": true,
+    "claim": "H1: the QPU returns ['00', '11'] with probability > 0.5 (what a fully depolarized device would give). H0: <= 0.5.",
+    "caveat": "Computational-basis counts show classical correlation only; they do not prove entanglement (that needs measurements in other bases, e.g. CHSH / parity oscillation)."
+  },
+  "analysis": {
+    "verdict": "not_run",
+    "reason": "dry run: no job was executed, so there are no counts"
+  },
+  "generated_at_utc": "2026-12-08T05:21:11.774547+00:00",
+  "note": "evidence-only artifact; NOT a CI pass/fail gate",
+  "quote_unit": "credits"
+}
