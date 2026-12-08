@@ -15,6 +15,8 @@ import cmath
 import math
 import re
 
+import lessons
+
 ALPHA = 0.01
 _TOL = 1e-9
 
@@ -35,17 +37,32 @@ def _qubits(args):
     return [int(m) for m in re.findall(r"q\[(\d+)\]", args)]
 
 
-def ideal_distribution(qasm_text):
-    """回傳 ({bitstring: prob}, n_qubits)。未支援的閘 → ValueError。"""
+def parse_circuit(qasm_text):
+    """回傳 (n_qubits, n_clbits, ops, measures)；measures = [(qubit, clbit), ...]。"""
     n = None
+    m_cl = None
     ops = []
+    measures = []
     for raw in qasm_text.splitlines():
         line = raw.split("//")[0].strip().rstrip(";").strip()
-        if not line or line.startswith(("OPENQASM", "include", "creg", "measure", "barrier")):
+        if not line or line.startswith(("OPENQASM", "include", "barrier")):
             continue
         m = re.match(r"qreg\s+q\[(\d+)\]", line)
         if m:
             n = int(m.group(1))
+            continue
+        m = re.match(r"creg\s+c\[(\d+)\]", line)
+        if m:
+            m_cl = int(m.group(1))
+            continue
+        if line.startswith("measure"):
+            m = re.match(r"measure\s+q\[(\d+)\]\s*->\s*c\[(\d+)\]$", line)
+            if m:
+                measures.append((int(m.group(1)), int(m.group(2))))
+            elif re.match(r"measure\s+q\s*->\s*c$", line):
+                measures.append(("all", "all"))
+            else:
+                raise ValueError(f"無法解析 measure: {raw!r}")
             continue
         m = re.match(r"([a-z0-9]+)(?:\(([^)]*)\))?\s+(.*)", line)
         if not m:
@@ -53,29 +70,77 @@ def ideal_distribution(qasm_text):
         ops.append((m.group(1), m.group(2), _qubits(m.group(3))))
     if n is None:
         raise ValueError("缺 qreg q[n]")
+    if m_cl is None:
+        m_cl = n
+    if ("all", "all") in measures:
+        measures = [(i, i) for i in range(n)]
+    if not measures:
+        raise ValueError("電路沒有 measure")
+    for q, c in measures:
+        if q >= n or c >= m_cl:
+            raise ValueError(f"measure q[{q}] -> c[{c}] 超出範圍")
+    return n, m_cl, ops, measures
 
+
+_SQ = 1 / math.sqrt(2)
+_FIXED_1Q = {
+    "h": ((_SQ, _SQ), (_SQ, -_SQ)),
+    "x": ((0, 1), (1, 0)),
+    "y": ((0, -1j), (1j, 0)),
+    "z": ((1, 0), (0, -1)),
+    "s": ((1, 0), (0, 1j)),
+    "sdg": ((1, 0), (0, -1j)),
+    "t": ((1, 0), (0, cmath.exp(1j * math.pi / 4))),
+    "tdg": ((1, 0), (0, cmath.exp(-1j * math.pi / 4))),
+}
+
+
+def _one_qubit_matrix(gate, param):
+    if gate in _FIXED_1Q:
+        return _FIXED_1Q[gate]
+    th = _angle(param) if param is not None else None
+    if gate == "ry":
+        c, s_ = math.cos(th / 2), math.sin(th / 2)
+        return ((c, -s_), (s_, c))
+    if gate == "rx":
+        c, s_ = math.cos(th / 2), math.sin(th / 2)
+        return ((c, -1j * s_), (-1j * s_, c))
+    if gate == "rz":
+        return ((cmath.exp(-1j * th / 2), 0), (0, cmath.exp(1j * th / 2)))
+    if gate in ("u1", "p"):
+        return ((1, 0), (0, cmath.exp(1j * th)))
+    return None
+
+
+def ideal_distribution(qasm_text):
+    """回傳 ({clbit string c[m-1]..c[0]: prob}, n_clbits)。未支援的閘 → ValueError。"""
+    n, m_cl, ops, measures = parse_circuit(qasm_text)
     state = [0j] * (1 << n)
     state[0] = 1 + 0j
-    s2 = 1 / math.sqrt(2)
     for gate, param, qs in ops:
-        if gate in ("h", "x"):
+        mat = _one_qubit_matrix(gate, param)
+        if mat is not None:
             (t,) = qs
             bit = 1 << t
+            (u00, u01), (u10, u11) = mat
             for i in range(len(state)):
                 if i & bit:
                     continue
                 a, b = state[i], state[i | bit]
-                if gate == "h":
-                    state[i], state[i | bit] = s2 * (a + b), s2 * (a - b)
-                else:
-                    state[i], state[i | bit] = b, a
+                state[i], state[i | bit] = u00 * a + u01 * b, u10 * a + u11 * b
         elif gate == "cx":
             c, t = qs
             for i in range(len(state)):
                 if (i >> c) & 1 and not (i >> t) & 1:
                     j = i | (1 << t)
                     state[i], state[j] = state[j], state[i]
-        elif gate in ("cz", "cu1"):
+        elif gate == "swap":
+            a_, b_ = qs
+            for i in range(len(state)):
+                if (i >> a_) & 1 and not (i >> b_) & 1:
+                    j = (i & ~(1 << a_)) | (1 << b_)
+                    state[i], state[j] = state[j], state[i]
+        elif gate in ("cz", "cu1", "cp"):
             a_, b_ = qs
             phase = -1 if gate == "cz" else cmath.exp(1j * _angle(param))
             for i in range(len(state)):
@@ -87,20 +152,30 @@ def ideal_distribution(qasm_text):
     dist = {}
     for i, amp in enumerate(state):
         p = abs(amp) ** 2
-        if p > _TOL:
-            dist[format(i, f"0{n}b")] = p
-    return dist, n
+        if p <= _TOL:
+            continue
+        bits = ["0"] * m_cl
+        for q, c in measures:
+            bits[m_cl - 1 - c] = "1" if (i >> q) & 1 else "0"
+        key = "".join(bits)
+        dist[key] = dist.get(key, 0.0) + p
+    return {k: v for k, v in dist.items() if v > _TOL}, m_cl
 
 
 def hypothesis_for(circuit, qasm_text):
     """預先登錄的假設（不需要任何量測資料）。"""
     ideal, n = ideal_distribution(qasm_text)
+    n_qubits = parse_circuit(qasm_text)[0]
     success = sorted(ideal)
-    p0 = len(success) / (1 << n)
+    marker = order_marker(ideal, n)
+    # 標記位元在真機上幾乎恆讀到 1，不能算進「隨機」的機率空間，否則 null 被壓低、檢定過度樂觀。
+    p0 = len(success) / (1 << (n - 1 if marker else n))
     testable = p0 < 1 - _TOL
     h = {
         "circuit": circuit,
-        "n_qubits": n,
+        "n_qubits": n_qubits,
+        "n_clbits": n,
+        "order_marker": marker,
         "ideal_distribution": {k: round(v, 12) for k, v in sorted(ideal.items())},
         "success_states": success,
         "null_p_uniform_noise": p0,
@@ -120,12 +195,52 @@ def hypothesis_for(circuit, qasm_text):
             "Not testable with this design: the ideal output is uniform, so it cannot be "
             "distinguished from a fully depolarized device. Only TVD/fidelity are reported."
         )
+    lesson = lessons.lesson_for(circuit)
+    if lesson:
+        h["lesson"] = lesson
+        h["note_generic_test"] = (
+            "The generic test above only checks the output is not pure noise. The circuit-specific "
+            "test in `lesson` is the one that answers the teaching question."
+        )
     if circuit in ("bell", "ghz"):
         h["caveat"] = (
             "Computational-basis counts show classical correlation only; they do not prove "
             "entanglement (that needs measurements in other bases, e.g. CHSH / parity oscillation)."
         )
     return h
+
+
+def order_marker(ideal, n_bits):
+    """最高位 clbit 在理想分佈中恆為 1 → 視為順序標記（make_circuits.py 的慣例）。"""
+    if n_bits >= 2 and all(k[0] == "1" for k in ideal) and not all(k[-1] == "1" for k in ideal):
+        return {"clbit": n_bits - 1, "expected": "1"}
+    return None
+
+
+def detect_bit_order(counts, marker):
+    """用順序標記從資料判斷位元順序。回傳 (order, frac_first, frac_last)。
+
+    order = "qiskit"（c[n-1]...c[0]）、"reversed"（c[0]...c[n-1]）或 "undetermined"。
+    """
+    total = sum(counts.values())
+    if not marker or total == 0:
+        return "assumed_qiskit", None, None
+    first = sum(v for k, v in counts.items() if k[0] == "1") / total
+    last = sum(v for k, v in counts.items() if k[-1] == "1") / total
+    if first >= 0.75 and first > last:
+        return "qiskit", first, last
+    if last >= 0.75 and last > first:
+        return "reversed", first, last
+    return "undetermined", first, last
+
+
+def normalize_counts(counts, order):
+    if order != "reversed":
+        return dict(counts)
+    out = {}
+    for k, v in counts.items():
+        out[k[::-1]] = out.get(k[::-1], 0) + v
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -227,11 +342,15 @@ def wilson_ci(k, n, z=1.959963984540054):
 
 def analyze(hypothesis, counts):
     """依預先登錄的假設評估實測 counts。"""
-    n_bits = hypothesis["n_qubits"]
+    n_bits = hypothesis.get("n_clbits", hypothesis["n_qubits"])
     ideal = hypothesis["ideal_distribution"]
     total = sum(counts.values())
     if total <= 0:
         return {"verdict": "inconclusive", "reason": "counts 總數為 0"}
+    order, f_first, f_last = detect_bit_order(counts, hypothesis.get("order_marker"))
+    counts = normalize_counts(counts, order)
+    bit_order = {"detected": order, "marker_one_rate_first_char": f_first,
+                 "marker_one_rate_last_char": f_last}
     observed = {k: v / total for k, v in sorted(counts.items())}
     keys = set(ideal) | set(observed)
     tvd = 0.5 * sum(abs(ideal.get(k, 0.0) - observed.get(k, 0.0)) for k in keys)
@@ -248,7 +367,10 @@ def analyze(hypothesis, counts):
         "uniform_noise_tvd": 0.5 * sum(
             abs(ideal.get(format(i, f"0{n_bits}b"), 0.0) - 1 / (1 << n_bits)) for i in range(1 << n_bits)
         ),
+        "bit_order": bit_order,
     }
+    if hypothesis.get("lesson"):
+        res["lesson_result"] = lessons.evaluate(hypothesis["circuit"], counts)
     if not hypothesis["testable"]:
         res["verdict"] = "not_testable"
         res["reason"] = "ideal output is uniform; see hypothesis.claim"
