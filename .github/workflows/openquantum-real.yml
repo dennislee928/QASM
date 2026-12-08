@@ -8,9 +8,9 @@ on:
   workflow_dispatch:                       # 只手動觸發；無 push / pull_request / schedule
     inputs:
       circuit:
-        description: "教學電路（白名單：bell / ghz / qft / grover_small）"
+        description: "教學電路：chsh（Bell 不等式，證明糾纏）/ bv_secret（一次查詢學到秘密，連到 LWE）/ grover3（8 選 1 搜尋）/ shor15（分解 15）；暖身：bell / ghz / qft / grover_small"
         required: false
-        default: "bell"
+        default: "chsh"
       backend_class_id:
         description: "後端（空白＝鎖定預設 Rigetti Cepheus-1-108Q，最便宜）"
         required: false
@@ -151,6 +151,24 @@ jobs:
           for k in ("wall_clock_seconds", "submitted_at", "transaction_id"):
               if x.get(k) is not None:
                   print(f"| {k} | `{x[k]}` |")
+          lesson = h.get("lesson") or {}
+          lr = a.get("lesson_result") or {}
+          if lesson:
+              print(f"\n### Lesson: {lesson.get('title')}\n")
+              print(f"**Question:** {lesson.get('question')}\n")
+              print(f"**Test:** {lesson.get('criterion')}\n")
+              print(f"**Verdict:** `{lr.get('verdict', 'not_run')}`\n")
+              for lang, head in (("en", "What the result means"), ("zh", "結果解讀")):
+                  lines = (lr.get("explanation") or {}).get(lang) or []
+                  if lines:
+                      print(f"#### {head}\n")
+                      for line in lines:
+                          print(f"- {line}")
+                      print()
+              print(f"> Why it matters: {lesson.get('why_it_matters')}")
+          bo = (a.get("bit_order") or {}).get("detected")
+          if bo:
+              print(f"\nBit order (from the marker qubit): `{bo}`")
           PY
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -158,6 +176,23 @@ jobs:
           git add "$dir"
           git commit -m "evidence(openquantum): run ${RUN_ID} attempt ${RUN_ATTEMPT}"
           git push origin "$branch"
-          gh pr create --base main --head "$branch" \
-            --title "evidence(openquantum): run ${RUN_ID} attempt ${RUN_ATTEMPT}" \
-            --body-file "$RUNNER_TEMP/pr-body.md"
+          # The evidence is safe once the branch is pushed. Opening the PR needs the repo setting
+          # "Allow GitHub Actions to create and approve pull requests"; if it is off, leave a
+          # one-click link in the job summary instead of failing the run.
+          title="evidence(openquantum): run ${RUN_ID} attempt ${RUN_ATTEMPT}"
+          if gh pr create --base main --head "$branch" --title "$title" \
+               --body-file "$RUNNER_TEMP/pr-body.md" 2> "$RUNNER_TEMP/pr-err.txt"; then
+            echo "PR opened for $branch"
+          else
+            compare="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/main...${branch}?expand=1"
+            echo "::warning title=Evidence stored on branch, PR not opened::$(tr '\n' ' ' < "$RUNNER_TEMP/pr-err.txt") Open it here: ${compare}"
+            {
+              echo "## Evidence stored on branch \`${branch}\`"
+              echo
+              echo "GitHub Actions could not open the PR ($(tr '\n' ' ' < "$RUNNER_TEMP/pr-err.txt"))."
+              echo "Open it in one click: ${compare}"
+              echo "or allow it once in Settings → Actions → General → *Allow GitHub Actions to create and approve pull requests*."
+              echo
+              cat "$RUNNER_TEMP/pr-body.md"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi

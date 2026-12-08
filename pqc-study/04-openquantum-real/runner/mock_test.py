@@ -470,6 +470,82 @@ def _():
         assert h["success_states_bit_order_symmetric"] is True, name
 
 
+def _ideal_counts(name, shots=4096):
+    h = analysis.hypothesis_for(name, (run_real.CIRCUITS / f"{name}.qasm").read_text())
+    return h, {k: round(v * shots) for k, v in h["ideal_distribution"].items() if round(v * shots)}
+
+
+@case("teaching circuits: ideal outputs match the textbook result")
+def _():
+    h, _ = _ideal_counts("bv_secret")
+    assert h["ideal_distribution"] == {"110110": 1.0}, h["ideal_distribution"]   # marker + secret
+    assert h["n_qubits"] == 7 and h["n_clbits"] == 6
+    assert h["order_marker"] == {"clbit": 5, "expected": "1"}
+    h, _ = _ideal_counts("grover3")
+    assert abs(h["ideal_distribution"]["1110"] - 0.9453125) < 1e-9
+    h, _ = _ideal_counts("shor15")
+    assert set(h["ideal_distribution"]) == {"1000", "1010", "1100", "1110"}          # y in {0,2,4,6}
+    assert all(abs(v - 0.25) < 1e-9 for v in h["ideal_distribution"].values())
+    assert h["n_qubits"] == 8 and h["n_clbits"] == 4
+    h, _ = _ideal_counts("chsh")
+    assert len(h["ideal_distribution"]) == 256 and h["lesson"]["title"].startswith("CHSH")
+
+
+@case("lessons: ideal counts give the textbook verdicts (S = 2.83, secret, 94.5%, 15 = 3 x 5)")
+def _():
+    h, c = _ideal_counts("chsh", 100000)
+    r = analysis.analyze(h, c)["lesson_result"]
+    assert abs(r["S"] - 2 * 2 ** 0.5) < 0.01 and r["verdict"] == "violates_classical_bound", r["S"]
+    h, c = _ideal_counts("bv_secret", 256)
+    r = analysis.analyze(h, c)["lesson_result"]
+    assert r["verdict"] == "secret_recovered" and r["majority_vote_secret"] == "10110" and r["exact_rate"] == 1.0
+    h, c = _ideal_counts("grover3", 10000)
+    r = analysis.analyze(h, c)["lesson_result"]
+    assert r["verdict"] == "marked_item_found" and abs(r["success_rate"] - 0.9453) < 0.001
+    h, c = _ideal_counts("shor15", 1000)
+    r = analysis.analyze(h, c)["lesson_result"]
+    assert r["verdict"] == "factored_15" and abs(r["factoring_shot_rate"] - 0.5) < 1e-9
+    rows = {row["y"]: row for row in r["per_outcome"]}
+    assert rows[2]["factors"] == [3, 5] and rows[6]["factors"] == [3, 5] and "factors" not in rows[4]
+    assert r["explanation"]["en"] and r["explanation"]["zh"]
+
+
+@case("lessons: pure noise does not pass any circuit-specific test")
+def _():
+    for name in ("chsh", "bv_secret", "grover3", "shor15"):
+        h, _ = _ideal_counts(name)
+        n = h["n_clbits"]
+        # uniform over data bits, marker always 1 (noise that still reads the marker correctly)
+        c = {"1" + format(i, f"0{n - 1}b"): 64 for i in range(1 << (n - 1))}
+        r = analysis.analyze(h, c)["lesson_result"]
+        assert r["verdict"] in ("no_significant_violation", "secret_not_recovered", "not_found",
+                                "no_quantum_advantage_visible"), (name, r["verdict"])
+
+
+@case("bit order: marker detects reversed output and the verdict is unchanged")
+def _():
+    h, c = _ideal_counts("bv_secret", 256)
+    rev = {k[::-1]: v for k, v in c.items()}
+    a = analysis.analyze(h, rev)
+    assert a["bit_order"]["detected"] == "reversed", a["bit_order"]
+    assert a["lesson_result"]["majority_vote_secret"] == "10110" and a["verdict"] == "supported"
+    a = analysis.analyze(h, c)
+    assert a["bit_order"]["detected"] == "qiskit"
+    h, c = _ideal_counts("bell", 256)
+    assert analysis.analyze(h, c)["bit_order"]["detected"] == "assumed_qiskit"
+
+
+@case("real run with a teaching circuit: evidence carries lesson + explanation")
+def _():
+    h, ideal = _ideal_counts("shor15", 256)
+    c = OutputClient([plan(5)], output=ideal)
+    assert real(c, INPUT_CIRCUIT="shor15") == 0
+    e = ev()
+    assert e["circuit"] == "shor15" and e["hypothesis"]["lesson"]["title"].startswith("Shor")
+    lr = e["analysis"]["lesson_result"]
+    assert lr["verdict"] == "factored_15" and lr["explanation"]["en"]
+
+
 @case("analysis: binomial tail, Wilson CI, count extraction formats")
 def _():
     assert abs(analysis.binom_sf(5, 10, 0.5) - 638 / 1024) < 1e-12

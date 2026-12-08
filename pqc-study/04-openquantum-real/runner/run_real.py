@@ -52,6 +52,12 @@ CIRCUITS = LAB / "circuits"
 OUT = LAB / "out"
 
 CIRCUIT_WHITELIST = {
+    # 教學電路（circuits/make_circuits.py 產生；每個都有 circuit-specific 檢定與解讀，見 lessons.py）
+    "chsh": CIRCUITS / "chsh.qasm",
+    "bv_secret": CIRCUITS / "bv_secret.qasm",
+    "grover3": CIRCUITS / "grover3.qasm",
+    "shor15": CIRCUITS / "shor15.qasm",
+    # 暖身／舊電路（只有通用的「不是純雜訊」檢定）
     "bell": CIRCUITS / "bell.qasm",
     "ghz": CIRCUITS / "ghz.qasm",
     "qft": CIRCUITS / "qft.qasm",
@@ -475,7 +481,7 @@ def run(client, cap_credits, shots_cap, default_backend):
                 if raw is not None:
                     _write_json("raw_output.json", raw)
                     execution["raw_output_file"] = "raw_output.json"
-                    counts, path = analysis.extract_counts(raw, hypothesis["n_qubits"])
+                    counts, path = analysis.extract_counts(raw, hypothesis.get("n_clbits", hypothesis["n_qubits"]))
                     if counts is None:
                         analysis_result = {
                             "verdict": "inconclusive",
@@ -500,7 +506,8 @@ def run(client, cap_credits, shots_cap, default_backend):
             print(
                 f"OK: job={job_id} status={status} backend={backend} "
                 f"shots={shots} circuit={circuit} combo_total={total} credits "
-                f"verdict={analysis_result.get('verdict')} p={analysis_result.get('p_value')}",
+                f"verdict={analysis_result.get('verdict')} p={analysis_result.get('p_value')} "
+                f"lesson={(analysis_result.get('lesson_result') or {}).get('verdict')}",
                 flush=True,
             )
         except APIError as e:
