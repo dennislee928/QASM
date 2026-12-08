@@ -4,11 +4,12 @@
 // E(a,b) = P(same) - P(different) = cos(a-b) ideally.
 // S = E(a0,b0) + E(a0,b1) + E(a1,b0) - E(a1,b1).
 // Any local hidden-variable (classical) model: |S| <= 2.  Quantum maximum: 2*sqrt2 = 2.83.
-// Pair k = (q[2k], q[2k+1]) -> (c[2k], c[2k+1]).  q[8] is the order marker -> c[8] (always 1).
+// Pair k = (q[2k], q[2k+1]) -> (c[k], c[7-k]): mirrored readout, so the result does not
+// depend on the output bit order and no marker qubit is needed (8 qubits total).
 OPENQASM 2.0;
 include "qelib1.inc";
-qreg q[9];
-creg c[9];
+qreg q[8];
+creg c[8];
 // pair 0: setting (a0, b0) = (0.0000, 0.7854) rad
 h q[0];
 cx q[0],q[1];
@@ -27,14 +28,11 @@ h q[6];
 cx q[6],q[7];
 ry(-1.570796326795) q[6];
 ry(0.785398163397) q[7];
-// order marker
-x q[8];
 measure q[0] -> c[0];
-measure q[1] -> c[1];
-measure q[2] -> c[2];
-measure q[3] -> c[3];
-measure q[4] -> c[4];
+measure q[1] -> c[7];
+measure q[2] -> c[1];
+measure q[3] -> c[6];
+measure q[4] -> c[2];
 measure q[5] -> c[5];
-measure q[6] -> c[6];
-measure q[7] -> c[7];
-measure q[8] -> c[8];
+measure q[6] -> c[3];
+measure q[7] -> c[4];

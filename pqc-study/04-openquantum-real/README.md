@@ -7,7 +7,7 @@
 
 | circuit | 問題 | 怎麼判斷 | 理想值 | 純雜訊 | CNOT |
 |---|---|---|---|---|---|
-| `chsh` | 裝置的糾纏是真的嗎？還是古典模型也能解釋？ | CHSH 值 S > 2（單尾 z 檢定） | S = 2.83 | S ≈ 0 | 4 |
+| `chsh`（8 qubits） | 裝置的糾纏是真的嗎？還是古典模型也能解釋？ | CHSH 值 S > 2（單尾 z 檢定） | S = 2.83 | S ≈ 0 | 4 |
 | `bv_secret` | 一次查詢能學到整個 5-bit 秘密嗎？（連到 LWE） | P(輸出 = s) > 1/32，且逐位多數決 = s | 100% | 3.1% | 3 |
 | `grover3` | 8 選 1 搜尋，2 次迭代能把答案放大多少？雜訊吃掉多少？ | P(\|110⟩) > 1/8，且是最常出現的結果 | 94.5% | 12.5% | 24 |
 | `shor15` | Shor 的找階步驟能把 15 分解成 3 × 5 嗎？ | 產生因數的 shots 比例 > 25% | 50% | 25% | ~24 |
@@ -32,11 +32,19 @@
   y = 2、6 → 連分數得 r = 4 → gcd(7² ± 1, 15) = 3、5。**誠實揭露**：controlled-U¹ 依已知初始態 |1⟩
   編譯成 2 個 CNOT（小型 demo 常見的捷徑）；controlled-U²（×4 mod 15）是一般的 Fredkin 版本；U⁴ = I。
 
-### 位元順序標記
+### 位元順序
 
-Open Quantum 沒有文件說明輸出 bitstring 的位元順序。新電路都多一個恆為 |1⟩ 的「順序標記」qubit，
-量測到最高位 classical bit；`analysis.py` 依資料判斷是 `qiskit`（c[n−1]…c[0]）還是 `reversed`，
-並在分析前自動轉正。結果記在 `analysis.bit_order`。
+Open Quantum 沒有文件說明輸出 bitstring 的位元順序。`bv_secret` / `grover3` / `shor15` 多一個恆為 |1⟩ 的
+「順序標記」qubit，量測到最高位 classical bit；`analysis.py` 依資料判斷是 `qiskit`（c[n−1]…c[0]）還是
+`reversed`，分析前自動轉正（記在 `analysis.bit_order`）。`chsh` 用鏡像讀出（pair k → c[k]、c[7−k]），
+兩種順序結果相同，所以不需要標記，只用 8 個量子位元。
+
+### 量子位元離線（`Qubit $8 is not offered`）
+
+`$8` 是 OpenQASM 3 的**實體量子位元 8**，不是價格。Open Quantum 把電路的 q[i] 對應到實體 $i，
+當天 calibration 沒提供的位元會在 preparation（免費，不扣 credits）被拒絕。
+runner 的 **pre-flight** 在上傳前先讀當天 calibration：列出離線位元、必要時把電路移到可用位元，
+結果寫進 job summary 與 evidence 的 `preflight`。所有教學電路都 ≤ 8 個量子位元，以降低撞到離線位元的機會。
 
 ## 怎麼讀結果
 
@@ -50,9 +58,16 @@ Open Quantum 沒有文件說明輸出 bitstring 的位元順序。新電路都�
 ## 執行
 
 1. Actions → **openquantum-real-evidence** → Run workflow（ref = `main`）。
-2. `circuit` 選上表之一；`dry_run=1` 先拿報價（`cap_credits` 可留空 = 只看報價）。
-3. 真跑：`dry_run=0`，`cap_credits` 填上限（或在 Environment `qasm` 設變數）。
-   參考：2026-12-08 的 `bell`、256 shots 報價 1 credit。
+2. **先跑 `dry_run = 1`**（免費）：檢查當天 calibration、拿報價。run 頁面的 summary 會寫
+   「Cheapest Public option: N credits … set `cap_credits = N`」。
+3. 真跑：`dry_run = 0`，`cap_credits` 填 summary 給的數字（**單位是 credits、整數、至少 1**，
+   不是美元；256 shots 報價 1 credit，填 2 有餘裕）。`0.245` 是美元估價（$0.18 + 256 × $0.000255），
+   填進 cap 會被直接拒絕並說明原因。
+
+| 欄位 | 單位 | 範例 |
+|---|---|---|
+| `cap_credits` | credits（整數 ≥ 1） | `2` |
+| `credit_usd` | 1 credit 值多少美元（選填，只擋超收） | 留空 |
 
 證據會推到 `evidence/openquantum-run<id>-<attempt>` 分支並嘗試開 PR。
 若 repo 未開啟 *Settings → Actions → General → Allow GitHub Actions to create and approve pull requests*，
