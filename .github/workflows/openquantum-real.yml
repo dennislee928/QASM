@@ -24,11 +24,11 @@ on:
         required: false
         default: "1"
       cap_credits:
-        description: "單次上限（credits，正數，單位不是 USD）。dry_run=1 時可留空＝quote-only 只拿報價；dry_run=0 真跑必填，否則 abort。"
+        description: "單次上限（credits）。留空＝用 Environment qasm 的變數 OQ_SINGLE_RUN_CAP_CREDITS；兩者皆空：dry_run=1 只拿報價，dry_run=0 abort。"
         required: false
         default: ""
       credit_usd:
-        description: "USD per 1 credit（真跑必填；runner 用來做 Public 定價 ±20% 核對）。dry_run=1 可留空。"
+        description: "USD per 1 credit（選填，只用來擋超收）。留空＝用 Environment qasm 的變數 OQ_CREDIT_USD；皆空＝不做 USD 核對。"
         required: false
         default: ""
 
@@ -47,10 +47,10 @@ jobs:
     timeout-minutes: 60                     # 真機排隊可能久，設寬
     environment: qasm                       # Required reviewer=dennislee928 放行才拿得到 secret
     env:
-      # 報價單位是 credits，不猜 USD→credits 匯率。dry-run 留空＝quote-only；真跑空白則 runner fail-closed abort。
-      OQ_SINGLE_RUN_CAP_CREDITS: ${{ github.event.inputs.cap_credits }}
+      # 報價單位是 credits。輸入留空時退回 Environment qasm 的 variables（設一次即可，不必每次填）。
+      OQ_SINGLE_RUN_CAP_CREDITS: ${{ github.event.inputs.cap_credits || vars.OQ_SINGLE_RUN_CAP_CREDITS }}
       OQ_DRY_RUN: ${{ github.event.inputs.dry_run }}
-      OQ_CREDIT_USD: ${{ github.event.inputs.credit_usd }}
+      OQ_CREDIT_USD: ${{ github.event.inputs.credit_usd || vars.OQ_CREDIT_USD }}
       OQ_SHOTS_HARD_CAP: "1024"
       OQ_DEFAULT_BACKEND: "rigetti:cepheus-1-108q"
     steps:

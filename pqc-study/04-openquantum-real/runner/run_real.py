@@ -15,9 +15,13 @@
   dry-run 且未設上限 → quote-only：upload → prepare → 報價寫 evidence，結束（真跑必須有上限）。
 - dry-run 預設 ON：唯有 OQ_DRY_RUN 的字面值 "0" 才允許 create_job。
   dry-run 路徑：upload → prepare → get_preparation_result → 寫 evidence → 直接結束（prep 無 cancel API，無 job 可取消）。
-- 選最便宜且 combo_total=price+price_increase <= cap 的 (plan, priority)，把該組合的原始 id 交給 create_job。
-- Public 定價表（來源見下）估 expected_usd；有 OQ_CREDIT_USD 才做 ±20% 雙邊核對；無匯率時拒絕真跑。
-- 若換算金額落在 Private 估價 ±20% 內，視為帳號/plan 預設成 Private，abort。
+- 只在名稱含 "Public" 的 execution plan 裡選（Spark 免費 credits 只能用在 Public；
+  docs.openquantum.com/concepts/credits）。報價裡沒有 Public plan → abort。不以價格推測 Private。
+- 在 Public plan 內選最便宜且 combo_total=price+price_increase <= cap 的 (plan, priority)，把原始 id 交給 create_job。
+- 花費硬上限 = OQ_SINGLE_RUN_CAP_CREDITS（server 自己的單位，credits）。
+- OQ_CREDIT_USD（USD per credit）為選填：官方未公布 credit→USD 匯率，且報價是整數 credits
+  （小 job 會進位到 1 credit），故不做 ±20% 雙邊核對。有設時只擋「超收」：
+  combo_total > ceil(Public 估價 × 1.2 / OQ_CREDIT_USD) → abort。
 - OQ_ORGANIZATION_ID 必填（Environment secret），無預設、不自動猜 org。
 
 證據內容（evidence.json）：
@@ -61,8 +65,8 @@ BACKEND_WHITELIST = {
 
 # Public column of https://www.openquantum.com/pricing (fetched 2026-12-06, Taipei).
 # Free $50 Spark credits are Public-only, so expected cost uses Public prices.
-# Private per-shot = 2× Public (same page, Private column) and is used only as a
-# guard: if the converted quote looks like Private, abort.
+# Private per-shot = 2× Public (same page, Private column); recorded in evidence only.
+# Private is excluded by plan name (is_public_plan), not inferred from price.
 # Per-task Public fee = $0.18; Private per-task = $0.36.
 PUBLIC_PER_TASK_USD = 0.18
 PRIVATE_PER_TASK_USD = 0.36
@@ -172,23 +176,27 @@ def read_credit_usd():
     return v
 
 
-def check_quote_vs_pricing(combo_total, expected_public, expected_private, factor):
-    """Dual-sided ±20% vs Public; abort if the converted amount looks Private."""
+def max_expected_credits(expected_public, factor):
+    """Public 估價 +20% 換成 credits 並進位到整數（報價以整數 credits 計，小 job 至少 1）。"""
+    return max(1, math.ceil(expected_public * 1.2 / factor - 1e-9))
+
+
+def check_quote_vs_pricing(combo_total, expected_public, factor):
+    """只擋超收：combo_total 超過 Public 估價 +20%（進位到整數 credits）→ abort。回傳換算 USD。"""
     converted = float(combo_total) * float(factor)
     if not math.isfinite(converted):
         abort(f"credits→USD 換算結果不合法: {converted!r}")
-    if expected_private > 0 and abs(converted - expected_private) / expected_private <= 0.20:
+    limit = max_expected_credits(expected_public, factor)
+    if float(combo_total) > limit:
         abort(
-            f"報價換算 ${converted:.6f} 落在 Private 估價 ${expected_private:.6f} 的 ±20% 內，"
-            f"疑似帳號/plan 預設成 Private，拒送"
-        )
-    rel = abs(converted - expected_public) / expected_public
-    if rel > 0.20:
-        abort(
-            f"報價換算 ${converted:.6f} 與 Public 估價 ${expected_public:.6f} "
-            f"偏差 {rel:.1%}，超過 ±20%"
+            f"報價 {combo_total} credits（≈${converted:.4f}）超過 Public 估價 ${expected_public:.4f} "
+            f"+20% 換算的 {limit} credits（OQ_CREDIT_USD={factor}），疑似超收，拒送"
         )
     return converted
+
+
+def is_public_plan(plan):
+    return "public" in str(getattr(plan, "name", "") or "").lower()
 
 
 def _num_ok(x):
@@ -217,8 +225,12 @@ def pick_plan(quote, cap_credits, strict_all=False):
     """
     if not quote:
         abort("報價為空（quote 無任何 plan）")
+    public = [p for p in quote if is_public_plan(p)]
+    if not public:
+        names = [getattr(p, "name", None) for p in quote]
+        abort(f"報價裡沒有 Public execution plan（{names}）；Spark credits 只能跑 Public，拒送")
     combos = []
-    for plan in quote:
+    for plan in public:
         price = getattr(plan, "price", None)
         if not _num_ok(price):
             abort(f"報價 plan.price 不合法: {price!r}")
@@ -352,8 +364,6 @@ def run(client, cap_credits, shots_cap, default_backend):
     dry_run = is_dry_run()
     if cap_credits is None and not dry_run:
         abort("真跑必須有 OQ_SINGLE_RUN_CAP_CREDITS")
-    if not dry_run and factor is None:
-        abort("未設 OQ_CREDIT_USD（USD per 1 credit），拒絕真跑；請先 dry-run 校準匯率")
     org_id = require_org()
     qasm_text = CIRCUIT_WHITELIST[circuit].read_text()
     program = qasm_text.encode("utf-8")
@@ -381,7 +391,7 @@ def run(client, cap_credits, shots_cap, default_backend):
             if cap_credits is None:      # quote-only dry-run：無上限可比，只記錄報價
                 combos = [
                     float(getattr(p, "price", 0) or 0) + float(getattr(q, "price_increase", 0) or 0)
-                    for p in (result.quote or [])
+                    for p in (result.quote or []) if is_public_plan(p)
                     for q in (getattr(p, "queue_priorities", None) or [])
                     if _num_ok(getattr(p, "price", None)) and _num_ok(getattr(q, "price_increase", None))
                 ]
@@ -392,14 +402,16 @@ def run(client, cap_credits, shots_cap, default_backend):
                     "quote_only": True,
                     "quote": quote_as_dicts(result.quote),
                     "cheapest_combo_total": cheapest,
+                    "cheapest_combo_scope": "Public plans only",
                     "expected_public_usd": expected_public,
                     "expected_private_usd": expected_private,
                     "dry_run": True, "job_id": None,
                     "hypothesis": hypothesis, "analysis": not_run,
                 })
                 print(
-                    f"DRY-RUN (quote-only): 最便宜 combo = {cheapest} credits；"
-                    f"未設上限，未 create_job。請依此填 cap_credits 再跑",
+                    f"DRY-RUN (quote-only): 最便宜 Public combo = {cheapest} credits"
+                    f"（Public 定價表估價 ${expected_public:.4f}）；"
+                    f"未設上限，未 create_job。真跑請設 cap_credits >= {cheapest}",
                     flush=True,
                 )
                 return
@@ -409,7 +421,7 @@ def run(client, cap_credits, shots_cap, default_backend):
                 abort("選中的 combo 缺 execution_plan_id 或 queue_priority_id，拒絕讓 server 自選")
             converted = None
             if factor is not None:
-                converted = check_quote_vs_pricing(total, expected_public, expected_private, factor)
+                converted = check_quote_vs_pricing(total, expected_public, factor)
 
             evidence = {
                 "backend": backend, "shots": shots, "circuit": circuit,
@@ -431,7 +443,8 @@ def run(client, cap_credits, shots_cap, default_backend):
             if dry_run:
                 _write_evidence({**evidence, "job_id": None, "analysis": not_run})
                 print(
-                    f"DRY-RUN: 報價 {total} credits <= 上限 {cap_credits}，"
+                    f"DRY-RUN: 報價 {total} credits <= 上限 {cap_credits}"
+                    f"（Public 定價表估價 ${expected_public:.4f}），"
                     f"已寫 evidence，未 create_job（prep 無 cancel API，無 job 可取消）",
                     flush=True,
                 )
