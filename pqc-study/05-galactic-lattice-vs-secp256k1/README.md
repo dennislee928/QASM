@@ -55,7 +55,13 @@ reuses lab 04's runner, so it inherits every safety guard:
   **cancel-on-abort**.
 
 Run `dry_run = 1` first: it does the free calibration + quote and prints the cap to use for a
-real run. The `store-evidence` job commits `evidence.json` + `report.md` under
+real run. A real submission has a 12-hour deadline from job creation. Up to three GitHub-hosted
+polling jobs use the same hardware job ID. Each can wait up to five hours or the remaining time
+to the deadline, whichever is shorter. The polling jobs use the `qasm` environment, so watch
+for GitHub approval prompts. If a job is still pending at the deadline, the next status check
+attempts cancellation and records an inconclusive result.
+
+The `store-evidence` job commits `evidence.json` + `report.md` under
 `evidence/<timestamp>_run.../` and opens a PR to `main` with the report as the body.
 
 **Coupling-map routing.** Open Quantum addresses circuit qubit `q[i]` as physical qubit `$i`
