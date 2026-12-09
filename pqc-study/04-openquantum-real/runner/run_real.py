@@ -365,7 +365,71 @@ def _write_evidence(d):
     (OUT / "evidence.json").write_text(json.dumps(d, indent=2, default=str))
 
 
-def run(client, cap_credits, shots_cap, default_backend):
+def collect_job(client, evidence, job_id, created_at, timeout, *, deadline=None):
+    """Collect results, or leave an unfinished job active until its shared deadline."""
+    t0 = time.monotonic()
+    final = client.wait_for_job(
+        job_id, timeout=timeout,
+        raise_on_failure=False, raise_on_timeout=False,
+    )
+    wall_s = time.monotonic() - t0
+    status = getattr(final, "status", None)
+    if deadline is not None:
+        now = datetime.now(timezone.utc)
+        if status not in ("Completed", "Failed", "Canceled") and now < deadline:
+            print(f"Job {job_id} remains {status}; continuing in the next Actions job", flush=True)
+            return
+        wall_s = (now - created_at).total_seconds()
+    execution = collect_execution_metrics(final, created_at, wall_s)
+    counts, analysis_result = None, {"verdict": "inconclusive", "reason": f"job status {status}"}
+    if status == "Completed" and getattr(final, "output_data_url", None):
+        try:
+            raw = client.download_job_output(final)
+        except Exception as e:                       # 已付費的 job：保留 evidence，不讓下載錯誤吞掉
+            raw = None
+            analysis_result = {"verdict": "inconclusive", "reason": f"download failed: {type(e).__name__}"}
+        if raw is not None:
+            _write_json("raw_output.json", raw)
+            execution["raw_output_file"] = "raw_output.json"
+            counts, path = analysis.extract_counts(raw, hypothesis.get("n_clbits", hypothesis["n_qubits"]))
+            if counts is None:
+                analysis_result = {
+                    "verdict": "inconclusive",
+                    "reason": "output format not recognised; see raw_output.json",
+                }
+            else:
+                execution["counts_json_path"] = path
+                analysis_result = analysis.analyze(hypothesis, counts)
+        if getattr(final, "calibration_data_url", None):
+            try:
+                _write_json("calibration.json", client.download_job_calibration(final))
+                execution["calibration_file"] = "calibration.json"
+            except Exception as e:
+                execution["calibration_error"] = type(e).__name__
+    elif status not in ("Completed", "Failed", "Canceled"):
+        print(f"WARN: job {job_id} 逾時仍為 {status}，取消以免掛單", flush=True)
+        _safe_cancel(client, job_id)
+    _write_evidence({
+        **evidence, "job_id": job_id, "status": status, "counts": counts,
+        "execution": execution, "analysis": analysis_result,
+    })
+    lr = analysis_result.get("lesson_result") or {}
+    preflight.write_summary(
+        f"### Result: job `{job_id}` {status}, {total} credits\n\n"
+        f"Verdict: `{lr.get('verdict') or analysis_result.get('verdict')}`\n\n"
+        + "\n".join(f"- {line}" for line in (lr.get("explanation") or {}).get("en", []))
+    )
+    print(
+        f"OK: job={job_id} status={status} backend={backend} "
+        f"shots={shots} circuit={circuit} combo_total={total} credits "
+        f"verdict={analysis_result.get('verdict')} p={analysis_result.get('p_value')} "
+        f"lesson={(analysis_result.get('lesson_result') or {}).get('verdict')}",
+        flush=True,
+    )
+
+
+def run(client, cap_credits, shots_cap, default_backend, *,
+        job_timeout=JOB_TIMEOUT_S, submit_only=False):
     """核心流程；client 可注入（mock）。"""
     OUT.mkdir(parents=True, exist_ok=True)
     backend, shots, circuit = resolve_inputs(shots_cap, default_backend)
@@ -485,59 +549,13 @@ def run(client, cap_credits, shots_cap, default_backend):
             ))
             job_id = job.id
             created_at = datetime.now(timezone.utc)
-            t0 = time.monotonic()
-            final = client.wait_for_job(
-                job_id, timeout=JOB_TIMEOUT_S,
-                raise_on_failure=False, raise_on_timeout=False,
-            )
-            wall_s = time.monotonic() - t0
-            status = getattr(final, "status", None)
-            execution = collect_execution_metrics(final, created_at, wall_s)
-            counts, analysis_result = None, {"verdict": "inconclusive", "reason": f"job status {status}"}
-            if status == "Completed" and getattr(final, "output_data_url", None):
-                try:
-                    raw = client.download_job_output(final)
-                except Exception as e:                       # 已付費的 job：保留 evidence，不讓下載錯誤吞掉
-                    raw = None
-                    analysis_result = {"verdict": "inconclusive", "reason": f"download failed: {type(e).__name__}"}
-                if raw is not None:
-                    _write_json("raw_output.json", raw)
-                    execution["raw_output_file"] = "raw_output.json"
-                    counts, path = analysis.extract_counts(raw, hypothesis.get("n_clbits", hypothesis["n_qubits"]))
-                    if counts is None:
-                        analysis_result = {
-                            "verdict": "inconclusive",
-                            "reason": "output format not recognised; see raw_output.json",
-                        }
-                    else:
-                        execution["counts_json_path"] = path
-                        analysis_result = analysis.analyze(hypothesis, counts)
-                if getattr(final, "calibration_data_url", None):
-                    try:
-                        _write_json("calibration.json", client.download_job_calibration(final))
-                        execution["calibration_file"] = "calibration.json"
-                    except Exception as e:
-                        execution["calibration_error"] = type(e).__name__
-            elif status not in ("Completed", "Failed", "Canceled"):
-                print(f"WARN: job {job_id} 逾時仍為 {status}，取消以免掛單", flush=True)
-                _safe_cancel(client, job_id)
-            _write_evidence({
-                **evidence, "job_id": job_id, "status": status, "counts": counts,
-                "execution": execution, "analysis": analysis_result,
-            })
-            lr = analysis_result.get("lesson_result") or {}
-            preflight.write_summary(
-                f"### Result: job `{job_id}` {status}, {total} credits\n\n"
-                f"Verdict: `{lr.get('verdict') or analysis_result.get('verdict')}`\n\n"
-                + "\n".join(f"- {line}" for line in (lr.get("explanation") or {}).get("en", []))
-            )
-            print(
-                f"OK: job={job_id} status={status} backend={backend} "
-                f"shots={shots} circuit={circuit} combo_total={total} credits "
-                f"verdict={analysis_result.get('verdict')} p={analysis_result.get('p_value')} "
-                f"lesson={(analysis_result.get('lesson_result') or {}).get('verdict')}",
-                flush=True,
-            )
+            if submit_only:
+                _write_json("pending.json", {
+                    "evidence": evidence, "job_id": job_id, "created_at": created_at.isoformat(),
+                })
+                print(f"Submitted job {job_id}; waiting in the next Actions job", flush=True)
+                return
+            collect_job(client, evidence, job_id, created_at, job_timeout)
         except APIError as e:
             code = apiish_status(e)
             tag = "402 Insufficient credits" if code == 402 else f"APIError {code}"
