@@ -1,0 +1,176 @@
+# Galactic lattice algorithm vs secp256k1 — real Open Quantum "evidence" workflow.
+#
+# Question: can the "Galactic quasi-polynomial quantum algorithms for integral and module
+# lattices" crack ECDSA on secp256k1 (i.e. can Bitcoin be cracked)? This is a pre-registered
+# FALSIFICATION experiment, not a demonstration of a break. It runs the quantum core of the
+# only known secp256k1 attack (Shor's discrete log) on a TOY order-4 curve of the secp256k1
+# shape (y^2 = x^3 + 7), decodes the measured classical bits into the recovered toy key, and
+# writes a report whose verdict is "secp256k1 NOT broken" with the scale gap spelled out.
+#
+# Evidence-only — NOT a CI pass/fail gate. Reuses lab 04's runner, so every safety guard
+# (dry-run default ON, credits cap, Public-plan-only, backend whitelist, shots <= 1024, free
+# calibration pre-flight, cancel-on-abort) is inherited unchanged. store-evidence opens a PR
+# to main with report.md as the body. Must live on the default branch (main) and be run with
+# ref = main for the Run button and the Environment-approval guard to apply.
+name: galactic-secp256k1-real-evidence
+
+on:
+  workflow_dispatch:                       # manual only; no push / pull_request / schedule
+    inputs:
+      backend_class_id:
+        description: "Backend (blank = locked to the default Rigetti Cepheus-1-108Q, cheapest)"
+        required: false
+        default: "rigetti:cepheus-1-108q"
+      shots:
+        description: "shots (hard cap 1024)"
+        required: false
+        default: "256"
+      dry_run:
+        description: "1 = free check only: calibration + quote, no job, nothing charged (run this first). 0 = real run."
+        required: false
+        default: "1"
+      cap_credits:
+        description: "Spending cap in CREDITS, not dollars. Whole number >= 1 (256 shots quoted ~1 credit). Blank = Environment variable OQ_SINGLE_RUN_CAP_CREDITS. Below 1 is rejected before anything is sent."
+        required: false
+        default: ""
+      credit_usd:
+        description: "Optional: dollar value of ONE credit (not the job price), only to block overcharging. Blank = Environment variable OQ_CREDIT_USD, or no check."
+        required: false
+        default: ""
+
+permissions:
+  contents: read                           # least privilege
+
+concurrency:
+  group: galactic-secp256k1-real
+  cancel-in-progress: false
+
+jobs:
+  real-evidence:
+    # Second guard: only the main ref may spend credits (first is Environment qasm's branch lock).
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60                     # real-hardware queues can be long
+    environment: qasm                       # requires reviewer dennislee928 to release the secrets
+    env:
+      OQ_SINGLE_RUN_CAP_CREDITS: ${{ github.event.inputs.cap_credits || vars.OQ_SINGLE_RUN_CAP_CREDITS }}
+      OQ_DRY_RUN: ${{ github.event.inputs.dry_run }}
+      OQ_CREDIT_USD: ${{ github.event.inputs.credit_usd || vars.OQ_CREDIT_USD }}
+      OQ_SHOTS_HARD_CAP: "1024"
+      OQ_DEFAULT_BACKEND: "rigetti:cepheus-1-108q"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1       # v7.0.1
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Install SDK (pinned + hashes, shared with lab 04)
+        run: pip install --no-cache-dir --require-hashes -r pqc-study/04-openquantum-real/runner/requirements.txt
+      - name: Offline mock tests (no network, no secrets)
+        run: |
+          python pqc-study/04-openquantum-real/runner/mock_test.py
+          python pqc-study/05-galactic-lattice-vs-secp256k1/runner/mock_test.py
+      - name: Regenerate the toy circuit and check it matches the committed file
+        run: |
+          python pqc-study/05-galactic-lattice-vs-secp256k1/circuits/make_circuit.py
+          git diff --exit-code pqc-study/05-galactic-lattice-vs-secp256k1/circuits/ecdlp_toy_z4.qasm
+      - name: Run on real hardware with quote pre-flight (fail-closed)
+        env:
+          OPENQUANTUM_CLIENT_ID: ${{ secrets.OPENQUANTUM_CLIENT_ID }}
+          OPENQUANTUM_CLIENT_SECRET: ${{ secrets.OPENQUANTUM_CLIENT_SECRET }}
+          OQ_ORGANIZATION_ID: ${{ secrets.OQ_ORGANIZATION_ID }}
+          INPUT_CIRCUIT: "ecdlp_toy_z4"
+          INPUT_BACKEND: ${{ github.event.inputs.backend_class_id }}
+          INPUT_SHOTS: ${{ github.event.inputs.shots }}
+        run: |
+          echo "::add-mask::$OPENQUANTUM_CLIENT_ID"
+          echo "::add-mask::$OPENQUANTUM_CLIENT_SECRET"
+          python pqc-study/05-galactic-lattice-vs-secp256k1/runner/run_galactic.py
+      - name: Classical bits -> report (always, even on abort)
+        if: always()
+        run: python pqc-study/05-galactic-lattice-vs-secp256k1/runner/report.py
+      - name: Publish the report to the job summary
+        if: always()
+        run: |
+          if [ -f pqc-study/05-galactic-lattice-vs-secp256k1/out/report.md ]; then
+            cat pqc-study/05-galactic-lattice-vs-secp256k1/out/report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload evidence + report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: galactic-secp256k1-evidence
+          path: pqc-study/05-galactic-lattice-vs-secp256k1/out/
+          if-no-files-found: ignore
+
+  # Store the evidence + report by PR into main (main requires PR + review). Separate job,
+  # no Environment secret; write permission only here, the hardware job stays contents: read.
+  # Needs repo setting Actions -> General -> "Allow GitHub Actions to create and approve pull requests".
+  store-evidence:
+    needs: real-evidence
+    if: always() && needs.real-evidence.result != 'skipped' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write                      # push evidence/* branch
+      pull-requests: write                 # open PR to main
+    steps:
+      - name: Download evidence
+        id: dl
+        continue-on-error: true            # no artifact when the hardware job aborted -> skip
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: galactic-secp256k1-evidence
+          path: ${{ runner.temp }}/evidence
+      - name: Checkout main
+        if: steps.dl.outcome == 'success'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1       # v7.0.1
+        with:
+          ref: main
+      - name: Commit evidence and open PR
+        if: steps.dl.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          srcdir="$RUNNER_TEMP/evidence"
+          if [ ! -f "$srcdir/evidence.json" ]; then echo "no evidence.json; nothing to store"; exit 0; fi
+          stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+          dir="pqc-study/05-galactic-lattice-vs-secp256k1/evidence/${stamp}_run${RUN_ID}-${RUN_ATTEMPT}"
+          branch="evidence/galactic-secp256k1-run${RUN_ID}-${RUN_ATTEMPT}"
+          mkdir -p "$dir"
+          cp "$srcdir"/*.json "$dir/" 2>/dev/null || true   # evidence.json, report.json, raw_output.json, calibration.json
+          if [ -f "$srcdir/report.md" ]; then cp "$srcdir/report.md" "$dir/"; fi
+          # The report is the PR body; fall back to a short note if it is missing.
+          if [ -f "$srcdir/report.md" ]; then
+            cp "$srcdir/report.md" "$RUNNER_TEMP/pr-body.md"
+          else
+            echo "Galactic vs secp256k1 evidence for run ${RUN_ID} (report.md missing). Run: ${RUN_URL}" > "$RUNNER_TEMP/pr-body.md"
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add "$dir"
+          git commit -m "evidence(galactic-secp256k1): run ${RUN_ID} attempt ${RUN_ATTEMPT}"
+          git push origin "$branch"
+          title="evidence(galactic-secp256k1): run ${RUN_ID} attempt ${RUN_ATTEMPT} — secp256k1 not broken"
+          if gh pr create --base main --head "$branch" --title "$title" \
+               --body-file "$RUNNER_TEMP/pr-body.md" 2> "$RUNNER_TEMP/pr-err.txt"; then
+            echo "PR opened for $branch"
+          else
+            compare="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/main...${branch}?expand=1"
+            echo "::warning title=Evidence stored on branch, PR not opened::$(tr '\n' ' ' < "$RUNNER_TEMP/pr-err.txt") Open it here: ${compare}"
+            {
+              echo "## Evidence stored on branch \`${branch}\`"
+              echo
+              echo "GitHub Actions could not open the PR ($(tr '\n' ' ' < "$RUNNER_TEMP/pr-err.txt"))."
+              echo "Open it in one click: ${compare}"
+              echo "or allow it once in Settings → Actions → General → *Allow GitHub Actions to create and approve pull requests*."
+              echo
+              cat "$RUNNER_TEMP/pr-body.md"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
