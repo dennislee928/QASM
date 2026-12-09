@@ -650,10 +650,12 @@ def _():
             if _re.match(r"(cx|cu1|cz|cp)\b", code):
                 qs = [int(x) for x in _re.findall(r"q\[(\d+)\]", code)]
                 assert len(qs) != 2 or frozenset(qs) in cmap, (name, code)   # on a real edge
-    # unroutable: no connected offered subgraph big enough
-    routed, info = preflight.route_circuit(
-        run_real.CIRCUIT_WHITELIST["bell"].read_text(), 2, {frozenset((0, 5))}, [0], avoid=[])
-    assert routed is None and "no connected" in info["note"]
+    # unroutable maps abort cleanly (program None + a reason), never a bad circuit:
+    bell = run_real.CIRCUIT_WHITELIST["bell"].read_text()
+    routed, info = preflight.route_circuit(bell, 2, {frozenset((0, 5))}, [0], avoid=[])
+    assert routed is None and info["note"]                       # edge touches an unoffered qubit
+    routed, info = preflight.route_circuit(bell, 3, {frozenset((0, 1))}, [0, 1, 2], avoid=[])
+    assert routed is None and "connected" in info["note"]        # no connected set of 3
 
 
 @case("preparation error '$8 not offered' is explained as a qubit, not a price")
