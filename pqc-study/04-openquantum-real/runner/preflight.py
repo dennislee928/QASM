@@ -178,8 +178,44 @@ def _bfs_path(adj, src, dst):
     return None
 
 
+def _induced_adjacency(adj, nodes):
+    """Adjacency of the subgraph induced on `nodes` (edges with both ends inside)."""
+    node_set = set(nodes)
+    return {u: {v for v in adj.get(u, ()) if v in node_set} for u in node_set}
+
+
+def _is_connected(adj, nodes):
+    nodes = list(nodes)
+    if not nodes:
+        return False
+    seen, stack = {nodes[0]}, [nodes[0]]
+    while stack:
+        u = stack.pop()
+        for v in adj.get(u, ()):
+            if v in nodes and v not in seen:
+                seen.add(v)
+                stack.append(v)
+    return len(seen) == len(nodes)
+
+
+def _contiguous_block_layout(adj, n_qubits, offered):
+    """Lowest contiguous block {base..base+n-1} of offered qubits whose induced graph is
+    connected. Open Quantum requires the used (virtual) qubits to be contiguous, and maps
+    q[i] to physical qubit i, so the circuit must live on a contiguous, connected block.
+    Preferring base 0 keeps the declared register tight (q[0..n-1], no gaps)."""
+    offered_set = set(offered)
+    if not offered_set:
+        return None
+    for base in range(0, max(offered_set) - n_qubits + 2):
+        block = list(range(base, base + n_qubits))
+        if all(q in offered_set for q in block) and _is_connected(adj, block):
+            return block
+    return None
+
+
 def _initial_layout(adj, n_qubits, avoid=()):
-    """A connected set of n offered physical qubits, preferring low indices and good RB."""
+    """A connected set of n offered physical qubits, preferring low indices and good RB.
+    Fallback when no contiguous block is connected (used set may then be non-contiguous)."""
     avoid = set(avoid)
     rank = lambda x: (x in avoid, x)  # noqa: E731
     for start in sorted(adj, key=rank):
@@ -206,15 +242,17 @@ def _fmt_op(gate, param, qs):
 def route_circuit(qasm_text, n_qubits, edges, offered, avoid=()):
     """Rewrite the circuit so every 2-qubit gate lands on a real coupling-map edge.
 
-    Places the n logical qubits on a connected set of offered physical qubits, then inserts
-    SWAPs (each 3 CNOTs on coupling edges) to bring the operands of every 2-qubit gate
-    adjacent. The logical computation — and therefore the ideal clbit distribution — is
-    unchanged; only physical addressing and gate count differ. Returns (program_text, info)
-    or (None, info) if the chip's offered graph cannot host the circuit.
+    Places the n logical qubits on a CONTIGUOUS, connected block of offered physical qubits
+    (Open Quantum requires the used virtual qubits to be contiguous and maps q[i] to physical
+    qubit i), then inserts SWAPs (each 3 CNOTs on coupling edges) — confined to that block, so
+    no outside qubit is ever touched — to bring the operands of every 2-qubit gate adjacent.
+    The logical computation, and the ideal clbit distribution, are unchanged; only physical
+    addressing and gate count differ. Returns (program_text, info) or (None, info) if the chip
+    cannot host the circuit.
     """
     import analysis  # local import (analysis never imports preflight): parse the circuit
 
-    info = {"routed": False, "layout": None, "swaps_inserted": 0,
+    info = {"routed": False, "layout": None, "contiguous": None, "swaps_inserted": 0,
             "added_two_qubit_gates": 0, "coupling_edges": len(edges)}
     if n_qubits > MAX_ROUTING_QUBITS:
         info["note"] = f"circuit has {n_qubits} qubits (> {MAX_ROUTING_QUBITS}); refusing to route"
@@ -224,11 +262,19 @@ def route_circuit(qasm_text, n_qubits, edges, offered, avoid=()):
         info["note"] = "coupling map has no edges between offered qubits"
         return None, info
     _, n_cl, ops, measures = analysis.parse_circuit(qasm_text)
-    layout = _initial_layout(adj, n_qubits, avoid)
+    layout = _contiguous_block_layout(adj, n_qubits, offered)
+    contiguous = layout is not None
+    if layout is None:                      # no contiguous block fits; fall back (may be refused)
+        layout = _initial_layout(adj, n_qubits, avoid)
     if layout is None:
         info["note"] = f"no connected set of {n_qubits} offered qubits in the coupling map"
         return None, info
+    adj = _induced_adjacency(adj, layout)   # confine all routing (and SWAPs) to the block
+    if not _is_connected(adj, layout):
+        info["note"] = f"chosen qubit set {layout} is not connected within the coupling map"
+        return None, info
     info["layout"] = layout
+    info["contiguous"] = contiguous
 
     pos = {i: layout[i] for i in range(n_qubits)}          # logical -> physical
     content = {layout[i]: i for i in range(n_qubits)}       # physical -> logical (or absent)
@@ -275,8 +321,9 @@ def route_circuit(qasm_text, n_qubits, edges, offered, avoid=()):
         "// The logical computation and the ideal clbit distribution are unchanged.",
         "OPENQASM 2.0;", 'include "qelib1.inc";', f"qreg q[{width}];", f"creg c[{n_cl}];",
     ]
+    kind = "contiguous block" if info["contiguous"] else "non-contiguous set (may be refused)"
     info.update({"routed": True, "swaps_inserted": swaps, "added_two_qubit_gates": added,
-                 "note": f"routed onto {layout}; {swaps} SWAP(s) inserted"})
+                 "note": f"routed onto {kind} {layout}; {swaps} SWAP(s) inserted"})
     return "\n".join(header + out) + "\n", info
 
 
