@@ -627,6 +627,35 @@ def _():
     assert "upload" not in c.calls
 
 
+@case("pre-flight: SWAP routing makes every 2-qubit gate legal on a triangle-free coupling map")
+def _():
+    import re as _re
+    # coupling_map parsing accepts pairs / $-strings / dicts / 'qA-qB' strings, undirected
+    edges = preflight.coupling_edges({"device": {"coupling_map": [
+        [0, 1], ["$1", "$2"], {"control": 2, "target": 3}, "q3-q4"]}})
+    assert edges == {frozenset((0, 1)), frozenset((1, 2)), frozenset((2, 3)), frozenset((3, 4))}
+    assert preflight.coupling_edges({"device": {"coupling_map": []}}) == set()  # empty => no routing
+    # a triangle-free map (a line plus rungs) forces Toffolis to be routed with SWAPs
+    cmap = {frozenset((i, i + 1)) for i in range(11)} | {frozenset((i, i + 4)) for i in range(7)}
+    offered = list(range(12))
+    for name in ("grover3", "shor15", "bv_secret", "chsh"):
+        txt = run_real.CIRCUIT_WHITELIST[name].read_text()
+        n = analysis.parse_circuit(txt)[0]
+        ideal0 = analysis.ideal_distribution(txt)[0]
+        routed, info = preflight.route_circuit(txt, n, cmap, offered, avoid=[])
+        assert routed is not None, (name, info)
+        assert analysis.ideal_distribution(routed)[0] == ideal0, name     # logical result unchanged
+        for line in routed.splitlines():
+            code = line.split("//")[0].strip().rstrip(";")
+            if _re.match(r"(cx|cu1|cz|cp)\b", code):
+                qs = [int(x) for x in _re.findall(r"q\[(\d+)\]", code)]
+                assert len(qs) != 2 or frozenset(qs) in cmap, (name, code)   # on a real edge
+    # unroutable: no connected offered subgraph big enough
+    routed, info = preflight.route_circuit(
+        run_real.CIRCUIT_WHITELIST["bell"].read_text(), 2, {frozenset((0, 5))}, [0], avoid=[])
+    assert routed is None and "no connected" in info["note"]
+
+
 @case("preparation error '$8 not offered' is explained as a qubit, not a price")
 def _():
     msg = preflight.explain_preparation_failure("Qubit $8 is not offered by the current calibration.")
