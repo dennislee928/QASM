@@ -50,8 +50,11 @@ jobs:
     # Second guard: only the main ref may spend credits (first is Environment qasm's branch lock).
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 60                     # real-hardware queues can be long
+    timeout-minutes: 60
     environment: qasm                       # requires reviewer dennislee928 to release the secrets
+    outputs:
+      pending: ${{ steps.pending.outputs.name }}
+      evidence: ${{ steps.evidence.outputs.artifact-id && format('galactic-secp256k1-evidence-{0}', github.run_attempt) }}
     env:
       OQ_SINGLE_RUN_CAP_CREDITS: ${{ github.event.inputs.cap_credits || vars.OQ_SINGLE_RUN_CAP_CREDITS }}
       OQ_DRY_RUN: ${{ github.event.inputs.dry_run }}
@@ -86,9 +89,20 @@ jobs:
         run: |
           echo "::add-mask::$OPENQUANTUM_CLIENT_ID"
           echo "::add-mask::$OPENQUANTUM_CLIENT_SECRET"
-          python pqc-study/05-galactic-lattice-vs-secp256k1/runner/run_galactic.py
+          python pqc-study/05-galactic-lattice-vs-secp256k1/runner/run_galactic.py --submit-only
+      - name: Upload hardware job for polling
+        id: checkpoint
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: galactic-secp256k1-pending-${{ github.run_attempt }}
+          path: pqc-study/05-galactic-lattice-vs-secp256k1/out/pending.json
+          if-no-files-found: ignore       # a dry run never submits a hardware job
+      - name: Pass checkpoint to polling jobs
+        id: pending
+        if: steps.checkpoint.outputs.artifact-id != ''
+        run: echo "name=galactic-secp256k1-pending-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - name: Classical bits -> report (always, even on abort)
-        if: always()
+        if: always() && !cancelled() && steps.pending.outputs.name == ''
         run: python pqc-study/05-galactic-lattice-vs-secp256k1/runner/report.py
       - name: Publish the report to the job summary
         if: always()
@@ -97,19 +111,51 @@ jobs:
             cat pqc-study/05-galactic-lattice-vs-secp256k1/out/report.md >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Upload evidence + report
-        if: always()
+        id: evidence
+        if: always() && !cancelled() && steps.pending.outputs.name == ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: galactic-secp256k1-evidence
-          path: pqc-study/05-galactic-lattice-vs-secp256k1/out/
+          name: galactic-secp256k1-evidence-${{ github.run_attempt }}
+          path: |
+            pqc-study/05-galactic-lattice-vs-secp256k1/out/
+            !pqc-study/05-galactic-lattice-vs-secp256k1/out/pending.json
           if-no-files-found: ignore
+
+  # Each hosted runner can wait up to five hours. Every poll uses the same
+  # hardware job and the same 12-hour deadline measured from submission.
+  poll-first:
+    needs: real-evidence
+    if: needs.real-evidence.outputs.pending != ''
+    uses: ./.github/workflows/galactic-secp256k1-poll.yml
+    with:
+      pending: ${{ needs.real-evidence.outputs.pending }}
+      stage: first
+
+  poll-second:
+    needs: [real-evidence, poll-first]
+    if: needs.poll-first.outputs.evidence == ''
+    uses: ./.github/workflows/galactic-secp256k1-poll.yml
+    with:
+      pending: ${{ needs.real-evidence.outputs.pending }}
+      stage: second
+
+  poll-final:
+    needs: [real-evidence, poll-second]
+    if: needs.poll-second.outputs.evidence == ''
+    uses: ./.github/workflows/galactic-secp256k1-poll.yml
+    with:
+      pending: ${{ needs.real-evidence.outputs.pending }}
+      stage: final
 
   # Store the evidence + report by PR into main (main requires PR + review). Separate job,
   # no Environment secret; write permission only here, the hardware job stays contents: read.
   # Needs repo setting Actions -> General -> "Allow GitHub Actions to create and approve pull requests".
   store-evidence:
-    needs: real-evidence
-    if: always() && needs.real-evidence.result != 'skipped' && github.ref == 'refs/heads/main'
+    needs: [real-evidence, poll-first, poll-second, poll-final]
+    if: >-
+      always() && !cancelled() && github.ref == 'refs/heads/main' &&
+      (needs.real-evidence.outputs.evidence != '' || needs.poll-first.outputs.evidence != '' ||
+       needs.poll-second.outputs.evidence != '' || needs.poll-final.outputs.evidence != '')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -121,7 +167,7 @@ jobs:
         continue-on-error: true            # no artifact when the hardware job aborted -> skip
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: galactic-secp256k1-evidence
+          name: ${{ needs.real-evidence.outputs.evidence || needs.poll-first.outputs.evidence || needs.poll-second.outputs.evidence || needs.poll-final.outputs.evidence }}
           path: ${{ runner.temp }}/evidence
       - name: Checkout main
         if: steps.dl.outcome == 'success'
