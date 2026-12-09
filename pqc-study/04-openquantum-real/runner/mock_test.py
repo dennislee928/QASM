@@ -127,7 +127,7 @@ ENV_KEYS = [
 ]
 
 
-def execute(client, **env):
+def execute(client, *, submit_only=False, **env):
     for k in ENV_KEYS:
         os.environ.pop(k, None)
     base = {
@@ -146,7 +146,7 @@ def execute(client, **env):
     code = 0
     try:
         cap, sc, db = run_real.read_caps()
-        run_real.run(client, cap, sc, db)
+        run_real.run(client, cap, sc, db, submit_only=submit_only)
     except SystemExit as e:
         code = e.code
     return code
@@ -298,6 +298,38 @@ def _():
     assert execute(c, OQ_DRY_RUN="0", OQ_CREDIT_USD=factor_for(5, 256)) == 0
     assert "cancel:job-1" in c.calls
     assert ev()["status"] == "Queued"
+
+
+@case("submission checkpoint resumes the same job and only cancels at the shared deadline")
+def _():
+    from datetime import datetime, timedelta
+
+    c = MockClient([plan(5)], job_status="Queued")
+    assert execute(c, submit_only=True, OQ_DRY_RUN="0", OQ_CREDIT_USD=factor_for(5, 256)) == 0
+    pending = json.loads((run_real.OUT / "pending.json").read_text())
+    created_at = datetime.fromisoformat(pending["created_at"])
+    args = (c, pending["evidence"], pending["job_id"], created_at)
+    assert "wait_job" not in c.calls
+    run_real.collect_job(*args, timeout=1, deadline=created_at + timedelta(hours=12))
+    assert not (run_real.OUT / "evidence.json").exists()
+    assert "cancel:job-1" not in c.calls
+    run_real.collect_job(*args, timeout=1, deadline=created_at)
+    assert ev()["job_id"] == "job-1" and ev()["status"] == "Queued"
+    assert c.calls.count("create") == 1 and c.calls.count("cancel:job-1") == 1
+
+
+@case("resumed job that completed produces evidence and keeps its measurement counts")
+def _():
+    from datetime import datetime, timedelta
+
+    c = MockClient([plan(5)], job_status="Completed")
+    assert execute(c, submit_only=True, OQ_DRY_RUN="0", OQ_CREDIT_USD=factor_for(5, 256)) == 0
+    pending = json.loads((run_real.OUT / "pending.json").read_text())
+    created_at = datetime.fromisoformat(pending["created_at"])
+    run_real.collect_job(c, pending["evidence"], pending["job_id"], created_at, timeout=1,
+                         deadline=created_at + timedelta(hours=12))
+    assert ev()["job_id"] == "job-1" and ev()["counts"] == {"00": 128, "11": 128}
+    assert c.calls.count("create") == 1 and "cancel:job-1" not in c.calls
 
 
 @case("shots 5000 -> clamped 1024")
