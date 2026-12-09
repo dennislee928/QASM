@@ -1,0 +1,150 @@
+{
+  "backend": "rigetti:cepheus-1-108q",
+  "shots": 256,
+  "circuit": "ecdlp_toy_z4",
+  "preparation_id": "6d699da8-c157-43c4-9c14-69db0dac2b93",
+  "cap_credits": 5.0,
+  "quote": [
+    {
+      "name": "Public Plan",
+      "price": 1,
+      "description": "Free access, public visibility, standard execution",
+      "execution_plan_id": "072f7eb6-574b-4bae-aafa-d3399c4abe7a",
+      "queue_priorities": [
+        {
+          "name": "Standard Queue",
+          "price_increase": 0,
+          "queue_priority_id": "0f7b91a3-d1bf-46fb-af9c-55b77fa72bed",
+          "description": "Normal queue position"
+        },
+        {
+          "name": "Priority Queue",
+          "price_increase": 2,
+          "queue_priority_id": "4ea2b9de-2d20-46d4-b1b5-0b71537a584f",
+          "description": "Move ahead in queue for faster processing"
+        }
+      ]
+    },
+    {
+      "name": "Private Plan",
+      "price": 1,
+      "description": "Hidden execution, priority access, faster processing",
+      "execution_plan_id": "f83fd52f-c691-470f-9521-26b81c4e53bd",
+      "queue_priorities": [
+        {
+          "name": "Standard Queue",
+          "price_increase": 0,
+          "queue_priority_id": "0f7b91a3-d1bf-46fb-af9c-55b77fa72bed",
+          "description": "Normal queue position"
+        },
+        {
+          "name": "Priority Queue",
+          "price_increase": 2,
+          "queue_priority_id": "4ea2b9de-2d20-46d4-b1b5-0b71537a584f",
+          "description": "Move ahead in queue for faster processing"
+        }
+      ]
+    }
+  ],
+  "execution_plan_id": "072f7eb6-574b-4bae-aafa-d3399c4abe7a",
+  "queue_priority_id": "0f7b91a3-d1bf-46fb-af9c-55b77fa72bed",
+  "combo_total": 1.0,
+  "plan": "Public Plan",
+  "priority": "Standard Queue",
+  "expected_public_usd": 0.24528,
+  "expected_private_usd": 0.49056,
+  "credit_usd": 5.0,
+  "converted_usd": 5.0,
+  "dry_run": false,
+  "hypothesis": {
+    "circuit": "ecdlp_toy_z4",
+    "n_qubits": 7,
+    "n_clbits": 5,
+    "order_marker": {
+      "clbit": 4,
+      "expected": "1"
+    },
+    "ideal_distribution": {
+      "10000": 0.25,
+      "10111": 0.25,
+      "11010": 0.25,
+      "11101": 0.25
+    },
+    "success_states": [
+      "10000",
+      "10111",
+      "11010",
+      "11101"
+    ],
+    "null_p_uniform_noise": 0.25,
+    "alpha": 0.01,
+    "test": "one-sided exact binomial, H1: P(success) > null_p",
+    "testable": true,
+    "bit_order_assumed": "c[n-1]...c[0] (Qiskit)",
+    "success_states_bit_order_symmetric": false,
+    "claim": "H1: the QPU returns ['10000', '10111', '11010', '11101'] with probability > 0.25 (what a fully depolarized device would give). H0: <= 0.25."
+  },
+  "preflight": {
+    "calibration": {
+      "captured_at": "2026-12-09T14:02:03+00:00",
+      "num_qubits": 108,
+      "offered_count": 107,
+      "offline": [
+        8
+      ],
+      "unmeasured": [
+        19,
+        37,
+        41,
+        76
+      ]
+    },
+    "layout": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "layout_note": "routed onto contiguous block [0, 1, 2, 3, 4, 5, 6]; 24 SWAP(s) inserted",
+    "routing": {
+      "routed": true,
+      "layout": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "contiguous": true,
+      "swaps_inserted": 24,
+      "added_two_qubit_gates": 72,
+      "coupling_edges": 193,
+      "note": "routed onto contiguous block [0, 1, 2, 3, 4, 5, 6]; 24 SWAP(s) inserted"
+    }
+  },
+  "job_id": "829fdf4d-7037-4bf4-8006-8058bda7f80b",
+  "status": "Queued",
+  "counts": null,
+  "execution": {
+    "created_at_utc": "2026-12-09T14:16:15.592704+00:00",
+    "completed_seen_at_utc": "2026-12-09T15:06:17.462778+00:00",
+    "wall_clock_seconds": 3001.87,
+    "submitted_at": "2026-12-09T14:16:15.539Z",
+    "message": null,
+    "transaction_id": null,
+    "proof": null,
+    "api_extra_fields": {}
+  },
+  "analysis": {
+    "verdict": "inconclusive",
+    "reason": "job status Queued"
+  },
+  "generated_at_utc": "2026-12-09T15:06:17.514622+00:00",
+  "note": "evidence-only artifact; NOT a CI pass/fail gate",
+  "quote_unit": "credits"
+}
