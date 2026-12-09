@@ -383,6 +383,7 @@ def collect_job(client, evidence, job_id, created_at, timeout, *, deadline=None)
     execution = collect_execution_metrics(final, created_at, wall_s)
     counts, analysis_result = None, {"verdict": "inconclusive", "reason": f"job status {status}"}
     if status == "Completed" and getattr(final, "output_data_url", None):
+        hypothesis = evidence["hypothesis"]
         try:
             raw = client.download_job_output(final)
         except Exception as e:                       # 已付費的 job：保留 evidence，不讓下載錯誤吞掉
@@ -414,14 +415,15 @@ def collect_job(client, evidence, job_id, created_at, timeout, *, deadline=None)
         "execution": execution, "analysis": analysis_result,
     })
     lr = analysis_result.get("lesson_result") or {}
+    total = evidence["combo_total"]
     preflight.write_summary(
         f"### Result: job `{job_id}` {status}, {total} credits\n\n"
         f"Verdict: `{lr.get('verdict') or analysis_result.get('verdict')}`\n\n"
         + "\n".join(f"- {line}" for line in (lr.get("explanation") or {}).get("en", []))
     )
     print(
-        f"OK: job={job_id} status={status} backend={backend} "
-        f"shots={shots} circuit={circuit} combo_total={total} credits "
+        f"OK: job={job_id} status={status} backend={evidence['backend']} "
+        f"shots={evidence['shots']} circuit={evidence['circuit']} combo_total={total} credits "
         f"verdict={analysis_result.get('verdict')} p={analysis_result.get('p_value')} "
         f"lesson={(analysis_result.get('lesson_result') or {}).get('verdict')}",
         flush=True,
