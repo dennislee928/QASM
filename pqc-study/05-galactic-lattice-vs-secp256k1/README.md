@@ -58,6 +58,16 @@ Run `dry_run = 1` first: it does the free calibration + quote and prints the cap
 real run. The `store-evidence` job commits `evidence.json` + `report.md` under
 `evidence/<timestamp>_run.../` and opens a PR to `main` with the report as the body.
 
+**Coupling-map routing.** Open Quantum addresses circuit qubit `q[i]` as physical qubit `$i`
+and does **no** automatic routing: a 2-qubit gate between physically non-adjacent qubits is
+refused at preparation (`2-qubit gate between qubits 0 and 5 is not on the live coupling map`).
+The shared pre-flight (`04-openquantum-real/runner/preflight.py`, `route_circuit`) reads the
+live coupling map, places the circuit on a connected set of offered qubits, and inserts SWAPs
+(each 3 CNOTs on real edges) so every 2-qubit gate is hardware-legal. The logical computation —
+and the ideal measured distribution — is unchanged; only the gate count grows, and the report
+records how many SWAPs were added (extra depth = extra noise, which the toy result reflects
+honestly).
+
 Offline, no network or secrets:
 
 ```sh

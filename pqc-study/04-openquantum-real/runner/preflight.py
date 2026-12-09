@@ -11,8 +11,10 @@
 """
 import os
 import re
+from collections import deque
 
 CAL_TIMEOUT_S = 30
+MAX_ROUTING_QUBITS = 40          # safety bound: these are tiny teaching circuits
 
 
 # ---------------------------------------------------------------------------
@@ -112,6 +114,172 @@ def relabel(qasm_text, mapping):
     return "\n".join(out) + ("\n" if qasm_text.endswith("\n") else "")
 
 
+# ---------------------------------------------------------------------------
+# coupling map + SWAP routing
+# ---------------------------------------------------------------------------
+def _edge_pair(entry):
+    """Normalise one coupling-map entry to frozenset({a, b}) of physical indices, or None."""
+    a = b = None
+    if isinstance(entry, (list, tuple)) and len(entry) == 2:
+        a, b = _qubit_index(entry[0]), _qubit_index(entry[1])
+    elif isinstance(entry, dict):
+        a = _qubit_index(entry.get("control", entry.get("from", entry.get("q0", entry.get("a")))))
+        b = _qubit_index(entry.get("target", entry.get("to", entry.get("q1", entry.get("b")))))
+    elif isinstance(entry, str):
+        nums = re.findall(r"\d+", entry)
+        if len(nums) >= 2:
+            a, b = int(nums[0]), int(nums[1])
+    if a is None or b is None or a == b:
+        return None
+    return frozenset((a, b))
+
+
+def coupling_edges(doc):
+    """Undirected set of coupling-map edges (frozensets of physical indices). Empty = unknown."""
+    device = doc.get("device") if isinstance(doc.get("device"), dict) else {}
+    raw = device.get("coupling_map") or device.get("coupling") or device.get("edges") or []
+    edges = set()
+    for entry in raw if isinstance(raw, list) else []:
+        pair = _edge_pair(entry)
+        if pair is not None:
+            edges.add(pair)
+    return edges
+
+
+def _adjacency(edges, offered):
+    """Undirected adjacency over OFFERED physical qubits only (offline qubits are unusable)."""
+    offered_set = set(offered)
+    adj = {}
+    for edge in edges:
+        a, b = tuple(edge)
+        if a in offered_set and b in offered_set:
+            adj.setdefault(a, set()).add(b)
+            adj.setdefault(b, set()).add(a)
+    return adj
+
+
+def _bfs_path(adj, src, dst):
+    """Shortest path src..dst (inclusive) through the offered graph, or None."""
+    if src == dst:
+        return [src]
+    prev = {src: None}
+    q = deque([src])
+    while q:
+        u = q.popleft()
+        for v in sorted(adj.get(u, ())):
+            if v not in prev:
+                prev[v] = u
+                if v == dst:
+                    path = [v]
+                    while prev[path[-1]] is not None:
+                        path.append(prev[path[-1]])
+                    return path[::-1]
+                q.append(v)
+    return None
+
+
+def _initial_layout(adj, n_qubits, avoid=()):
+    """A connected set of n offered physical qubits, preferring low indices and good RB."""
+    avoid = set(avoid)
+    rank = lambda x: (x in avoid, x)  # noqa: E731
+    for start in sorted(adj, key=rank):
+        collected, seen, frontier = [start], {start}, deque([start])
+        while frontier and len(collected) < n_qubits:
+            u = frontier.popleft()
+            for v in sorted(adj.get(u, ()), key=rank):
+                if v not in seen:
+                    seen.add(v)
+                    collected.append(v)
+                    frontier.append(v)
+                    if len(collected) >= n_qubits:
+                        break
+        if len(collected) >= n_qubits:
+            return collected[:n_qubits]
+    return None
+
+
+def _fmt_op(gate, param, qs):
+    p = f"({param})" if param not in (None, "") else ""
+    return f"{gate}{p} " + ",".join(f"q[{x}]" for x in qs) + ";"
+
+
+def route_circuit(qasm_text, n_qubits, edges, offered, avoid=()):
+    """Rewrite the circuit so every 2-qubit gate lands on a real coupling-map edge.
+
+    Places the n logical qubits on a connected set of offered physical qubits, then inserts
+    SWAPs (each 3 CNOTs on coupling edges) to bring the operands of every 2-qubit gate
+    adjacent. The logical computation — and therefore the ideal clbit distribution — is
+    unchanged; only physical addressing and gate count differ. Returns (program_text, info)
+    or (None, info) if the chip's offered graph cannot host the circuit.
+    """
+    import analysis  # local import (analysis never imports preflight): parse the circuit
+
+    info = {"routed": False, "layout": None, "swaps_inserted": 0,
+            "added_two_qubit_gates": 0, "coupling_edges": len(edges)}
+    if n_qubits > MAX_ROUTING_QUBITS:
+        info["note"] = f"circuit has {n_qubits} qubits (> {MAX_ROUTING_QUBITS}); refusing to route"
+        return None, info
+    adj = _adjacency(edges, offered)
+    if not adj:
+        info["note"] = "coupling map has no edges between offered qubits"
+        return None, info
+    _, n_cl, ops, measures = analysis.parse_circuit(qasm_text)
+    layout = _initial_layout(adj, n_qubits, avoid)
+    if layout is None:
+        info["note"] = f"no connected set of {n_qubits} offered qubits in the coupling map"
+        return None, info
+    info["layout"] = layout
+
+    pos = {i: layout[i] for i in range(n_qubits)}          # logical -> physical
+    content = {layout[i]: i for i in range(n_qubits)}       # physical -> logical (or absent)
+    out = []
+    swaps = added = 0
+
+    def emit_swap(u, v):
+        out.extend([_fmt_op("cx", None, [u, v]),
+                    _fmt_op("cx", None, [v, u]),
+                    _fmt_op("cx", None, [u, v])])
+        cu, cv = content.get(u), content.get(v)
+        content[u], content[v] = cv, cu
+        if cu is not None:
+            pos[cu] = v
+        if cv is not None:
+            pos[cv] = u
+
+    for gate, param, qs in ops:
+        if len(qs) == 1:
+            out.append(_fmt_op(gate, param, [pos[qs[0]]]))
+            continue
+        if len(qs) != 2:
+            info["note"] = f"cannot route a {len(qs)}-qubit gate ({gate})"
+            return None, info
+        a, b = qs
+        if pos[b] not in adj.get(pos[a], ()):
+            path = _bfs_path(adj, pos[a], pos[b])
+            if path is None:
+                info["note"] = f"no path between physical {pos[a]} and {pos[b]}"
+                return None, info
+            for j in range(len(path) - 1, 1, -1):          # walk b's content down to path[1]
+                emit_swap(path[j - 1], path[j])
+                swaps += 1
+                added += 3
+        out.append(_fmt_op(gate, param, [pos[a], pos[b]]))
+
+    for q_log, c_bit in measures:
+        out.append(f"measure q[{pos[q_log]}] -> c[{c_bit}];")
+
+    width = max(pos.values()) + 1
+    header = [
+        "// Routed for the live coupling map by preflight.route_circuit:",
+        f"// logical->physical initial layout {layout}; {swaps} SWAP(s) = {added} extra CNOT(s) inserted.",
+        "// The logical computation and the ideal clbit distribution are unchanged.",
+        "OPENQASM 2.0;", 'include "qelib1.inc";', f"qreg q[{width}];", f"creg c[{n_cl}];",
+    ]
+    info.update({"routed": True, "swaps_inserted": swaps, "added_two_qubit_gates": added,
+                 "note": f"routed onto {layout}; {swaps} SWAP(s) inserted"})
+    return "\n".join(header + out) + "\n", info
+
+
 def prepare_program(client, backend, qasm_text, n_qubits, http_get_json=None):
     """Return (program_text, report). report goes into evidence and the job summary."""
     doc, why = fetch_calibration(client, backend, http_get_json)
@@ -119,6 +287,14 @@ def prepare_program(client, backend, qasm_text, n_qubits, http_get_json=None):
         return qasm_text, {"calibration": None, "calibration_note": why,
                            "layout": list(range(n_qubits)), "layout_note": "no calibration: unchanged"}
     cal = summarize_calibration(doc)
+    edges = coupling_edges(doc)
+    if edges:                                     # route to satisfy the live coupling map
+        program, rinfo = route_circuit(qasm_text, n_qubits, edges, cal["offered"],
+                                       avoid=cal["unmeasured"])
+        report = {"calibration": {k: v for k, v in cal.items() if k != "offered"},
+                  "layout": rinfo.get("layout"), "layout_note": rinfo.get("note"),
+                  "routing": rinfo}
+        return program, report                    # program is None on failure (abort upstream)
     mapping, note = plan_layout(n_qubits, cal["offered"], avoid=cal["unmeasured"])
     report = {"calibration": {k: v for k, v in cal.items() if k != "offered"},
               "layout": mapping, "layout_note": note}
@@ -183,6 +359,11 @@ def preflight_markdown(circuit, backend, shots, report):
             f"| RB unmeasured (avoided) | {', '.join(f'${q}' for q in cal.get('unmeasured') or []) or 'none'} |",
             f"| layout | {report.get('layout_note')} |",
         ]
+        routing = report.get("routing") or {}
+        if routing.get("coupling_edges"):
+            lines.append(f"| coupling map | {routing['coupling_edges']} edges; "
+                         f"{routing.get('swaps_inserted', 0)} SWAP(s) = "
+                         f"{routing.get('added_two_qubit_gates', 0)} extra CNOT(s) inserted |")
         layout = report.get("layout") or []
         holes = [q for q in (cal.get("offline") or []) if layout and q < max(layout)]
         if holes:

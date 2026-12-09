@@ -18,7 +18,10 @@ RUNNER_04 = LAB.parent / "04-openquantum-real" / "runner"
 sys.path.insert(0, str(RUNNER_04))
 sys.path.insert(0, str(HERE))
 
+import re                  # noqa: E402
+
 import analysis            # noqa: E402  (lab 04)
+import preflight           # noqa: E402  (lab 04)
 import toy_curve           # noqa: E402
 import report              # noqa: E402
 
@@ -127,6 +130,28 @@ def t_report_failed_noise():
     assert rep["verdict"]["bitcoin_crackable_by_this"] is False
 
 
+def t_coupling_map_routing():
+    """The toy circuit must become legal on a hardware coupling map (the real run's failure)."""
+    txt = CIRCUIT.read_text()
+    ideal0 = analysis.ideal_distribution(txt)[0]
+    # a line map 0-1-...-10: qubits 0 and 5 are NOT directly coupled (the real abort),
+    # so the oracle's Toffolis must be routed with SWAPs.
+    cmap = {frozenset((i, i + 1)) for i in range(10)}
+    routed, info = preflight.route_circuit(txt, 7, cmap, list(range(11)), avoid=[])
+    assert routed is not None, info
+    assert info["swaps_inserted"] > 0
+    assert analysis.ideal_distribution(routed)[0] == ideal0      # logical result unchanged
+    for line in routed.splitlines():
+        code = line.split("//")[0].strip().rstrip(";")
+        if re.match(r"(cx|cu1|cz|cp)\b", code):
+            qs = [int(x) for x in re.findall(r"q\[(\d+)\]", code)]
+            assert len(qs) != 2 or frozenset(qs) in cmap, code  # every 2-qubit gate on a real edge
+    # and the routed circuit still lets us recover the toy key
+    counts = {k: round(p * 4096) for k, p in analysis.ideal_distribution(routed)[0].items()}
+    _, k_hat, _, _, _ = report._decode_outcomes(counts)
+    assert k_hat == toy_curve.SECRET_K
+
+
 def t_run_galactic_whitelist():
     try:
         import run_galactic           # noqa: F401
@@ -147,6 +172,7 @@ if __name__ == "__main__":
         ("report_completed", t_report_completed),
         ("report_dry_run", t_report_dry_run),
         ("report_failed_noise", t_report_failed_noise),
+        ("coupling_map_routing", t_coupling_map_routing),
         ("run_galactic_whitelist", t_run_galactic_whitelist),
     ]:
         check(name, fn)
