@@ -645,11 +645,17 @@ def _():
         routed, info = preflight.route_circuit(txt, n, cmap, offered, avoid=[])
         assert routed is not None, (name, info)
         assert analysis.ideal_distribution(routed)[0] == ideal0, name     # logical result unchanged
+        used = set()
         for line in routed.splitlines():
             code = line.split("//")[0].strip().rstrip(";")
+            if code.startswith("qreg"):
+                continue
+            qidx = [int(x) for x in _re.findall(r"q\[(\d+)\]", code)]
+            used |= set(qidx)
             if _re.match(r"(cx|cu1|cz|cp)\b", code):
-                qs = [int(x) for x in _re.findall(r"q\[(\d+)\]", code)]
-                assert len(qs) != 2 or frozenset(qs) in cmap, (name, code)   # on a real edge
+                assert len(qidx) != 2 or frozenset(qidx) in cmap, (name, code)   # on a real edge
+        # Open Quantum requires the used (virtual) qubits to be contiguous
+        assert info["contiguous"] and sorted(used) == list(range(min(used), max(used) + 1)), (name, sorted(used))
     # unroutable maps abort cleanly (program None + a reason), never a bad circuit:
     bell = run_real.CIRCUIT_WHITELIST["bell"].read_text()
     routed, info = preflight.route_circuit(bell, 2, {frozenset((0, 5))}, [0], avoid=[])

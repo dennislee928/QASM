@@ -141,11 +141,17 @@ def t_coupling_map_routing():
     assert routed is not None, info
     assert info["swaps_inserted"] > 0
     assert analysis.ideal_distribution(routed)[0] == ideal0      # logical result unchanged
+    used = set()
     for line in routed.splitlines():
         code = line.split("//")[0].strip().rstrip(";")
+        if code.startswith("qreg"):
+            continue
+        qidx = [int(x) for x in re.findall(r"q\[(\d+)\]", code)]
+        used |= set(qidx)
         if re.match(r"(cx|cu1|cz|cp)\b", code):
-            qs = [int(x) for x in re.findall(r"q\[(\d+)\]", code)]
-            assert len(qs) != 2 or frozenset(qs) in cmap, code  # every 2-qubit gate on a real edge
+            assert len(qidx) != 2 or frozenset(qidx) in cmap, code  # every 2-qubit gate on a real edge
+    # used (virtual) qubits must be contiguous, and on a line that means q[0..6]
+    assert info["contiguous"] and sorted(used) == list(range(min(used), max(used) + 1)), sorted(used)
     # and the routed circuit still lets us recover the toy key
     counts = {k: round(p * 4096) for k, p in analysis.ideal_distribution(routed)[0].items()}
     _, k_hat, _, _, _ = report._decode_outcomes(counts)
