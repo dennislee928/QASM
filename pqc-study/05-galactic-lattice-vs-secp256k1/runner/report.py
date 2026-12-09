@@ -106,6 +106,7 @@ def build_report(evidence):
             "shots": evidence.get("shots"),
             "circuit": evidence.get("circuit"),
             "combo_total_credits": evidence.get("combo_total"),
+            "coupling_map_routing": (evidence.get("preflight") or {}).get("routing"),
         },
         "why_lattice_algo_does_not_apply": (
             "The Galactic algorithm solves (approximate) SVP on ideal/module lattices of number "
@@ -199,6 +200,11 @@ def to_markdown(report):
                  f"`{report['toy_curve']['secret_k']}`")
     lines.append(f"- Backend: `{run['backend']}`, shots: `{run['shots']}`, dry-run: `{run['dry_run']}`, "
                  f"job status: `{run['job_status']}`")
+    routing = run.get("coupling_map_routing") or {}
+    if routing.get("routed"):
+        lines.append(f"- Coupling-map routing: placed on physical qubits `{routing.get('layout')}`, "
+                     f"`{routing.get('swaps_inserted')}` SWAP(s) = `{routing.get('added_two_qubit_gates')}` "
+                     f"extra CNOT(s) inserted so every 2-qubit gate lands on a live edge.")
     lines.append("")
     if toy.get("per_outcome"):
         g = toy["generic_test"]
