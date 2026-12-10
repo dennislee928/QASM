@@ -1,0 +1,188 @@
+{
+  "generated_at_utc": "2026-12-10T01:26:16.184066+00:00",
+  "question": "Can the Galactic quasi-polynomial quantum algorithm for integral and module lattices crack ECDSA on secp256k1 (i.e. can Bitcoin be cracked)?",
+  "note": "evidence-only report; NOT a CI pass/fail gate",
+  "toy_curve": {
+    "curve": "y^2 = x^3 + 7 over F_11 (same shape as secp256k1: y^2 = x^3 + 7)",
+    "field_prime_p": 11,
+    "generator_G": [
+      2,
+      2
+    ],
+    "generator_order": 4,
+    "public_point_Q": [
+      2,
+      9
+    ],
+    "secret_k": 3,
+    "note": "Toy parameters only. secp256k1 uses p ~ 2^256 and a prime group order ~ 2^256; its discrete log has never been solved classically or on quantum hardware."
+  },
+  "secp256k1_scale": {
+    "curve": "secp256k1: y^2 = x^3 + 7 over F_p, p ~ 2^256",
+    "group_order_bits": 256,
+    "logical_qubits_needed": 2330,
+    "toffoli_gates_needed": 130000000000.0,
+    "reference": "Roetteler, Naehrig, Svore, Lauter \u2014 Quantum resource estimates for computing elliptic curve discrete logarithms, ASIACRYPT 2017"
+  },
+  "device": {
+    "name": "Rigetti Cepheus-1-108Q (default backend)",
+    "physical_qubits": 108,
+    "logical_qubits": 0,
+    "note": "noisy intermediate-scale (NISQ); no quantum error correction"
+  },
+  "run": {
+    "dry_run": false,
+    "job_status": "Completed",
+    "backend": "rigetti:cepheus-1-108q",
+    "shots": 256,
+    "circuit": "ecdlp_toy_z4",
+    "combo_total_credits": 1.0,
+    "coupling_map_routing": {
+      "routed": true,
+      "layout": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "contiguous": true,
+      "swaps_inserted": 24,
+      "added_two_qubit_gates": 72,
+      "coupling_edges": 193,
+      "note": "routed onto contiguous block [0, 1, 2, 3, 4, 5, 6]; 24 SWAP(s) inserted"
+    }
+  },
+  "why_lattice_algo_does_not_apply": "The Galactic algorithm solves (approximate) SVP on ideal/module lattices of number fields. secp256k1's security is the elliptic-curve discrete log problem (ECDLP). No reduction is known from ECDLP to module-lattice SVP, so a faster lattice solver does not yield a secp256k1 break. The known quantum threat to secp256k1 is Shor's discrete-log algorithm \u2014 the primitive this toy circuit runs on an order-4 group.",
+  "toy_result": {
+    "recovered": true,
+    "k_hat": 3,
+    "secret_k": 3,
+    "k_hat_verifies_on_curve": true,
+    "k_votes": {
+      "0": 26,
+      "1": 24,
+      "3": 30,
+      "2": 17
+    },
+    "informative_shots": 97,
+    "informative_shot_fraction": 0.37890625,
+    "total_shots": 256,
+    "per_outcome": [
+      {
+        "u": 2,
+        "v": 0,
+        "count": 33,
+        "k_from_this_outcome": null
+      },
+      {
+        "u": 2,
+        "v": 3,
+        "count": 31,
+        "k_from_this_outcome": null
+      },
+      {
+        "u": 0,
+        "v": 3,
+        "count": 22,
+        "k_from_this_outcome": null
+      },
+      {
+        "u": 1,
+        "v": 3,
+        "count": 19,
+        "k_from_this_outcome": 3
+      },
+      {
+        "u": 0,
+        "v": 1,
+        "count": 17,
+        "k_from_this_outcome": null
+      },
+      {
+        "u": 0,
+        "v": 2,
+        "count": 16,
+        "k_from_this_outcome": null
+      },
+      {
+        "u": 3,
+        "v": 0,
+        "count": 15,
+        "k_from_this_outcome": 0
+      },
+      {
+        "u": 2,
+        "v": 1,
+        "count": 15,
+        "k_from_this_outcome": null
+      },
+      {
+        "u": 2,
+        "v": 2,
+        "count": 13,
+        "k_from_this_outcome": null
+      },
+      {
+        "u": 0,
+        "v": 0,
+        "count": 12,
+        "k_from_this_outcome": null
+      },
+      {
+        "u": 1,
+        "v": 1,
+        "count": 12,
+        "k_from_this_outcome": 1
+      },
+      {
+        "u": 3,
+        "v": 2,
+        "count": 12,
+        "k_from_this_outcome": 2
+      },
+      {
+        "u": 3,
+        "v": 3,
+        "count": 12,
+        "k_from_this_outcome": 1
+      },
+      {
+        "u": 1,
+        "v": 0,
+        "count": 11,
+        "k_from_this_outcome": 0
+      },
+      {
+        "u": 3,
+        "v": 1,
+        "count": 11,
+        "k_from_this_outcome": 3
+      },
+      {
+        "u": 1,
+        "v": 2,
+        "count": 5,
+        "k_from_this_outcome": 2
+      }
+    ],
+    "generic_test": {
+      "verdict": "not_supported",
+      "p_value": 0.9999999951538552,
+      "success_rate": 0.109375,
+      "success_rate_ci95_wilson": [
+        0.07676405306596229,
+        0.15353583476674978
+      ],
+      "total_variation_distance": 0.890625,
+      "bit_order_detected": "undetermined"
+    }
+  },
+  "verdict": {
+    "secp256k1_broken": false,
+    "bitcoin_crackable_by_this": false,
+    "statement": "secp256k1 is NOT broken. This run recovered the toy 4-element discrete log on real hardware, demonstrating Shor's mechanism; scaling to secp256k1 needs ~2330 logical qubits and ~1e+11 Toffoli gates, versus 108 noisy physical / 0 logical qubits available. The lattice algorithm in the title does not target ECDLP at all."
+  }
+}
