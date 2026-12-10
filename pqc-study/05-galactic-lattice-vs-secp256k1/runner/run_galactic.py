@@ -34,16 +34,26 @@ run_real.OUT = OUT
 run_real.CIRCUIT_WHITELIST = {"ecdlp_toy_z4": CIRCUITS / "ecdlp_toy_z4.qasm"}
 
 
-def poll_job(final_poll=False):
+def poll_job(final_poll=False, recover=False):
     pending = json.loads((OUT / "pending.json").read_text())
     created_at = datetime.fromisoformat(pending["created_at"])
+    evidence, job_id = pending["evidence"], pending["job_id"]
+    client = run_real.make_client()
+    if recover:
+        final = client.get_job(job_id)
+        if final.status != "Completed":
+            raise SystemExit(f"Hardware job {job_id} is {final.status}; recovery requires a completed job.")
+        if source_run := os.environ.get("OQ_SOURCE_WORKFLOW_RUN"):
+            evidence["source_workflow_run_id"] = source_run
+        run_real.record_job(client, evidence, job_id, created_at, final)
+        return
+
     deadline = created_at + timedelta(seconds=JOB_TIMEOUT_S)
     remaining = math.ceil((deadline - datetime.now(timezone.utc)).total_seconds())
     # Allow one last status check even if a GitHub runner started after the deadline.
     timeout = max(1, min(POLL_SLICE_S, remaining))
     run_real.collect_job(
-        run_real.make_client(), pending["evidence"], pending["job_id"], created_at,
-        timeout, deadline=deadline,
+        client, evidence, job_id, created_at, timeout, deadline=deadline,
     )
     if final_poll and not (OUT / "evidence.json").is_file():
         raise SystemExit("The hardware job is still pending; rerun this poll to resume it.")
@@ -55,9 +65,10 @@ def main():
     mode.add_argument("--submit-only", action="store_true")
     mode.add_argument("--poll", action="store_true")
     mode.add_argument("--final-poll", action="store_true")
+    mode.add_argument("--recover", action="store_true")
     args = parser.parse_args()
-    if args.poll or args.final_poll:
-        poll_job(final_poll=args.final_poll)
+    if args.poll or args.final_poll or args.recover:
+        poll_job(final_poll=args.final_poll, recover=args.recover)
         return
 
     os.environ.setdefault("INPUT_CIRCUIT", "ecdlp_toy_z4")

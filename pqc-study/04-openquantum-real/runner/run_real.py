@@ -346,7 +346,7 @@ def collect_execution_metrics(final, created_at, wall_s):
     return {
         "created_at_utc": created_at.isoformat(),
         "completed_seen_at_utc": datetime.now(timezone.utc).isoformat(),
-        "wall_clock_seconds": round(wall_s, 3),
+        "wall_clock_seconds": round(wall_s, 3) if wall_s is not None else None,
         "submitted_at": getattr(final, "submitted_at", None),
         "message": getattr(final, "message", None),
         "transaction_id": getattr(final, "transaction_id", None),
@@ -380,6 +380,15 @@ def collect_job(client, evidence, job_id, created_at, timeout, *, deadline=None)
             print(f"Job {job_id} remains {status}; continuing in the next Actions job", flush=True)
             return
         wall_s = (now - created_at).total_seconds()
+    if status not in ("Completed", "Failed", "Canceled"):
+        print(f"WARN: job {job_id} 逾時仍為 {status}，取消以免掛單", flush=True)
+        _safe_cancel(client, job_id)
+    record_job(client, evidence, job_id, created_at, final, wall_s)
+
+
+def record_job(client, evidence, job_id, created_at, final, wall_s=None):
+    """Record a job status and collect any available measurement output."""
+    status = getattr(final, "status", None)
     execution = collect_execution_metrics(final, created_at, wall_s)
     counts, analysis_result = None, {"verdict": "inconclusive", "reason": f"job status {status}"}
     if status == "Completed" and getattr(final, "output_data_url", None):
@@ -407,9 +416,6 @@ def collect_job(client, evidence, job_id, created_at, timeout, *, deadline=None)
                 execution["calibration_file"] = "calibration.json"
             except Exception as e:
                 execution["calibration_error"] = type(e).__name__
-    elif status not in ("Completed", "Failed", "Canceled"):
-        print(f"WARN: job {job_id} 逾時仍為 {status}，取消以免掛單", flush=True)
-        _safe_cancel(client, job_id)
     _write_evidence({
         **evidence, "job_id": job_id, "status": status, "counts": counts,
         "execution": execution, "analysis": analysis_result,

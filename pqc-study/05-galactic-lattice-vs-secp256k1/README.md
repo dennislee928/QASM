@@ -61,6 +61,11 @@ to the deadline, whichever is shorter. The polling jobs use the `qasm` environme
 for GitHub approval prompts. If a job is still pending at the deadline, the next status check
 attempts cancellation and records an inconclusive result.
 
+If GitHub fails after submission and OpenQuantum has the result, run this workflow with
+`recover_run_id` set to the original GitHub Actions run ID and `recover_attempt` set to the
+attempt that submitted the job. Recovery reads the saved job ID and collects its completed
+result without submitting or cancelling a hardware job.
+
 The `store-evidence` job commits `evidence.json` + `report.md` under
 `evidence/<timestamp>_run.../` and opens a PR to `main` with the report as the body.
 

@@ -169,6 +169,54 @@ def t_run_galactic_whitelist():
     assert run_real.OUT == LAB / "out"
 
 
+def t_recover_completed_job():
+    from datetime import datetime, timezone
+    from tempfile import TemporaryDirectory
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    try:
+        import run_galactic
+    except ModuleNotFoundError as e:
+        if e.name == "openquantum_sdk":
+            print("  skip recovery (SDK not installed locally)")
+            return
+        raise
+
+    counts = ideal_counts(256)
+    observed = SimpleNamespace(status="Queued", output_data_url="mock://results")
+
+    def get_job(job_id):
+        assert job_id == "existing-job"
+        return observed
+
+    client = SimpleNamespace(get_job=get_job, download_job_output=lambda job: counts)
+    checkpoint = {
+        "job_id": "existing-job",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "evidence": completed_evidence(counts),
+    }
+    with TemporaryDirectory() as tmp:
+        out = pathlib.Path(tmp)
+        (out / "pending.json").write_text(json.dumps(checkpoint))
+        with patch.object(run_galactic, "OUT", out), patch.object(run_galactic.run_real, "OUT", out), \
+                patch.object(run_galactic.run_real, "make_client", return_value=client):
+            try:
+                run_galactic.poll_job(recover=True)
+            except SystemExit as e:
+                assert "Queued" in str(e)
+            else:
+                raise AssertionError("Recovery must stop if the hardware job is still queued")
+            assert not (out / "evidence.json").exists()
+
+            observed.status = "Completed"
+            run_galactic.poll_job(recover=True)
+            evidence = json.loads((out / "evidence.json").read_text())
+            assert evidence["job_id"] == "existing-job"
+            assert evidence["counts"] == counts
+            assert report.build_report(evidence)["toy_result"]["recovered"]
+
+
 if __name__ == "__main__":
     for name, fn in [
         ("toy_curve", t_curve),
@@ -180,6 +228,7 @@ if __name__ == "__main__":
         ("report_failed_noise", t_report_failed_noise),
         ("coupling_map_routing", t_coupling_map_routing),
         ("run_galactic_whitelist", t_run_galactic_whitelist),
+        ("recover_completed_job", t_recover_completed_job),
     ]:
         check(name, fn)
     print(f"\n{len(PASS)} passed, {len(FAIL)} failed")

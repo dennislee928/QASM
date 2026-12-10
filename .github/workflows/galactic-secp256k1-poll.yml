@@ -9,18 +9,23 @@ on:
       stage:
         required: true
         type: string
+      source_run:
+        type: string
+        default: ""
+    secrets:
+      OPENQUANTUM_CLIENT_ID:
+        required: false
+      OPENQUANTUM_CLIENT_SECRET:
+        required: false
     outputs:
       evidence:
         value: ${{ jobs.poll.outputs.evidence }}
-
-permissions:
-  contents: read
 
 jobs:
   poll:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 330
+    timeout-minutes: ${{ inputs.source_run != '' && 15 || 330 }}
     environment: qasm
     outputs:
       evidence: ${{ steps.upload.outputs.artifact-id && format('galactic-secp256k1-evidence-{0}-{1}', inputs.stage, github.run_attempt) }}
@@ -36,18 +41,44 @@ jobs:
           python-version: "3.11"
       - name: Install SDK
         run: pip install --no-cache-dir --require-hashes -r ../04-openquantum-real/runner/requirements.txt
+      - name: Verify recovery source
+        if: inputs.source_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_run }}
+          CHECKPOINT: ${{ inputs.pending }}
+        run: |
+          if [[ ! "$SOURCE_RUN" =~ ^[1-9][0-9]*$ || ! "$CHECKPOINT" =~ ^galactic-secp256k1-pending-[1-9][0-9]*$ ]]; then
+            echo "::error::Enter a numeric source run ID and attempt number."
+            exit 1
+          fi
+          valid="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" --jq '
+            .path == ".github/workflows/galactic-secp256k1-real.yml" and
+            .head_branch == "main" and .event == "workflow_dispatch" and
+            .status == "completed" and .head_repository.id == .repository.id')"
+          if [[ "$valid" != true ]]; then
+            echo "::error::The source must be a completed manual Galactic workflow run from this repository’s main branch."
+            exit 1
+          fi
       - name: Download hardware job checkpoint
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ${{ inputs.pending }}
           path: pqc-study/05-galactic-lattice-vs-secp256k1/out/
+          github-token: ${{ inputs.source_run != '' && github.token || '' }}
+          run-id: ${{ inputs.source_run || github.run_id }}
       - name: Poll the existing hardware job
         id: poll
         env:
           OPENQUANTUM_CLIENT_ID: ${{ secrets.OPENQUANTUM_CLIENT_ID }}
           OPENQUANTUM_CLIENT_SECRET: ${{ secrets.OPENQUANTUM_CLIENT_SECRET }}
-          POLL_MODE: ${{ inputs.stage == 'final' && '--final-poll' || '--poll' }}
+          POLL_MODE: ${{ inputs.source_run != '' && '--recover' || inputs.stage == 'final' && '--final-poll' || '--poll' }}
+          OQ_SOURCE_WORKFLOW_RUN: ${{ inputs.source_run }}
         run: |
+          if [[ -z "$OPENQUANTUM_CLIENT_ID" || -z "$OPENQUANTUM_CLIENT_SECRET" ]]; then
+            echo "::error::Missing OpenQuantum OAuth credentials in the polling job."
+            exit 1
+          fi
           python runner/run_galactic.py "$POLL_MODE"
           if [ -f out/evidence.json ]; then
             echo 'finished=true' >> "$GITHUB_OUTPUT"

@@ -37,6 +37,14 @@ on:
         description: "Optional: dollar value of ONE credit (not the job price), only to block overcharging. Blank = Environment variable OQ_CREDIT_USD, or no check."
         required: false
         default: ""
+      recover_run_id:
+        description: "Optional GitHub Actions run ID. Collect its existing hardware result without submitting a job."
+        type: string
+        default: ""
+      recover_attempt:
+        description: "Attempt number of the run that submitted the hardware job."
+        type: string
+        default: "1"
 
 permissions:
   contents: read                           # least privilege
@@ -48,7 +56,7 @@ concurrency:
 jobs:
   real-evidence:
     # Second guard: only the main ref may spend credits (first is Environment qasm's branch lock).
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.recover_run_id == ''
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: qasm                       # requires reviewer dennislee928 to release the secrets
@@ -127,6 +135,9 @@ jobs:
     needs: real-evidence
     if: needs.real-evidence.outputs.pending != ''
     uses: ./.github/workflows/galactic-secp256k1-poll.yml
+    secrets:
+      OPENQUANTUM_CLIENT_ID: ${{ secrets.OPENQUANTUM_CLIENT_ID }}
+      OPENQUANTUM_CLIENT_SECRET: ${{ secrets.OPENQUANTUM_CLIENT_SECRET }}
     with:
       pending: ${{ needs.real-evidence.outputs.pending }}
       stage: first
@@ -135,6 +146,9 @@ jobs:
     needs: [real-evidence, poll-first]
     if: needs.poll-first.outputs.evidence == ''
     uses: ./.github/workflows/galactic-secp256k1-poll.yml
+    secrets:
+      OPENQUANTUM_CLIENT_ID: ${{ secrets.OPENQUANTUM_CLIENT_ID }}
+      OPENQUANTUM_CLIENT_SECRET: ${{ secrets.OPENQUANTUM_CLIENT_SECRET }}
     with:
       pending: ${{ needs.real-evidence.outputs.pending }}
       stage: second
@@ -143,19 +157,37 @@ jobs:
     needs: [real-evidence, poll-second]
     if: needs.poll-second.outputs.evidence == ''
     uses: ./.github/workflows/galactic-secp256k1-poll.yml
+    secrets:
+      OPENQUANTUM_CLIENT_ID: ${{ secrets.OPENQUANTUM_CLIENT_ID }}
+      OPENQUANTUM_CLIENT_SECRET: ${{ secrets.OPENQUANTUM_CLIENT_SECRET }}
     with:
       pending: ${{ needs.real-evidence.outputs.pending }}
       stage: final
+
+  recover:
+    if: github.ref == 'refs/heads/main' && inputs.recover_run_id != ''
+    uses: ./.github/workflows/galactic-secp256k1-poll.yml
+    permissions:
+      actions: read
+      contents: read
+    secrets:
+      OPENQUANTUM_CLIENT_ID: ${{ secrets.OPENQUANTUM_CLIENT_ID }}
+      OPENQUANTUM_CLIENT_SECRET: ${{ secrets.OPENQUANTUM_CLIENT_SECRET }}
+    with:
+      pending: galactic-secp256k1-pending-${{ inputs.recover_attempt }}
+      stage: recovery
+      source_run: ${{ inputs.recover_run_id }}
 
   # Store the evidence + report by PR into main (main requires PR + review). Separate job,
   # no Environment secret; write permission only here, the hardware job stays contents: read.
   # Needs repo setting Actions -> General -> "Allow GitHub Actions to create and approve pull requests".
   store-evidence:
-    needs: [real-evidence, poll-first, poll-second, poll-final]
+    needs: [real-evidence, poll-first, poll-second, poll-final, recover]
     if: >-
       always() && !cancelled() && github.ref == 'refs/heads/main' &&
       (needs.real-evidence.outputs.evidence != '' || needs.poll-first.outputs.evidence != '' ||
-       needs.poll-second.outputs.evidence != '' || needs.poll-final.outputs.evidence != '')
+       needs.poll-second.outputs.evidence != '' || needs.poll-final.outputs.evidence != '' ||
+       needs.recover.outputs.evidence != '')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -167,7 +199,7 @@ jobs:
         continue-on-error: true            # no artifact when the hardware job aborted -> skip
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: ${{ needs.real-evidence.outputs.evidence || needs.poll-first.outputs.evidence || needs.poll-second.outputs.evidence || needs.poll-final.outputs.evidence }}
+          name: ${{ needs.real-evidence.outputs.evidence || needs.poll-first.outputs.evidence || needs.poll-second.outputs.evidence || needs.poll-final.outputs.evidence || needs.recover.outputs.evidence }}
           path: ${{ runner.temp }}/evidence
       - name: Checkout main
         if: steps.dl.outcome == 'success'
