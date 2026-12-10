@@ -213,6 +213,7 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RECOVERED: ${{ needs.recover.outputs.evidence != '' }}
         run: |
           set -euo pipefail
           srcdir="$RUNNER_TEMP/evidence"
@@ -229,13 +230,24 @@ jobs:
           else
             echo "Galactic vs secp256k1 evidence for run ${RUN_ID} (report.md missing). Run: ${RUN_URL}" > "$RUNNER_TEMP/pr-body.md"
           fi
+          commit_paths=("$dir")
+          title="evidence(galactic-secp256k1): run ${RUN_ID} attempt ${RUN_ATTEMPT} — secp256k1 not broken"
+          if [[ "$RECOVERED" == true ]]; then
+            reports_dir='reports_IF_Galactic_quasi-polynomial_quantum_algorithms_for_integral_and_module lattices_can_crack_bitcoin'
+            mkdir -p "$reports_dir"
+            recovery_report="$reports_dir/recovery-run${RUN_ID}-${RUN_ATTEMPT}.md"
+            python3 pqc-study/05-galactic-lattice-vs-secp256k1/runner/recovery_report.py \
+              "$srcdir" "$RUN_URL" > "$recovery_report"
+            cp "$recovery_report" "$RUNNER_TEMP/pr-body.md"
+            commit_paths+=("$recovery_report")
+            title="evidence(galactic-secp256k1): recovered hardware results for run ${RUN_ID}"
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch"
-          git add "$dir"
+          git add -- "${commit_paths[@]}"
           git commit -m "evidence(galactic-secp256k1): run ${RUN_ID} attempt ${RUN_ATTEMPT}"
           git push origin "$branch"
-          title="evidence(galactic-secp256k1): run ${RUN_ID} attempt ${RUN_ATTEMPT} — secp256k1 not broken"
           if gh pr create --base main --head "$branch" --title "$title" \
                --body-file "$RUNNER_TEMP/pr-body.md" 2> "$RUNNER_TEMP/pr-err.txt"; then
             echo "PR opened for $branch"
