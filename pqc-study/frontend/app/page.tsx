@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import Quiz from "@/components/Quiz";
 import LatticeLab from "@/components/LatticeLab";
 import LwePlayground from "@/components/LwePlayground";
@@ -42,6 +43,10 @@ export default function Home() {
       <p>{t("intro")}</p>
 
       <div className="banner">{t("banner")}</div>
+
+      <div className="caption">
+        🔒 <Link href="/galactic">{t("galacticLink")}</Link>
+      </div>
 
       <h2>{t("lat.h2")}</h2>
       {fixtures ? (

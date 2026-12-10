@@ -235,7 +235,8 @@ jobs:
           if [[ "$RECOVERED" == true ]]; then
             reports_dir='reports_IF_Galactic_quasi-polynomial_quantum_algorithms_for_integral_and_module lattices_can_crack_bitcoin'
             mkdir -p "$reports_dir"
-            recovery_report="$reports_dir/recovery-run${RUN_ID}-${RUN_ATTEMPT}.md"
+            # Date-stamped filename: every successful run adds a NEW report, never overwriting prior ones.
+            recovery_report="$reports_dir/recovery-${stamp}-run${RUN_ID}-${RUN_ATTEMPT}.md"
             python3 pqc-study/05-galactic-lattice-vs-secp256k1/runner/recovery_report.py \
               "$srcdir" "$RUN_URL" > "$recovery_report"
             cp "$recovery_report" "$RUNNER_TEMP/pr-body.md"

@@ -620,3 +620,216 @@ input[type="number"]:focus {
   align-items: center;
   gap: 0.3rem;
 }
+
+/* ------------------------------------------------------------------ */
+/* Galactic recovery dashboard (/galactic)                             */
+/* ------------------------------------------------------------------ */
+.subtitle {
+  color: rgba(255, 255, 255, 0.6);
+  margin-top: -0.5rem;
+  margin-bottom: 1.5rem;
+}
+.subtitle a {
+  color: var(--accent);
+  text-decoration: none;
+}
+.subtitle a:hover { text-decoration: underline; }
+
+.verdict-banner {
+  background: linear-gradient(135deg, rgba(34, 197, 94, 0.14), rgba(0, 212, 255, 0.08));
+  border: 1px solid #22c55e;
+  border-radius: 12px;
+  padding: 1.25rem 1.5rem;
+  margin: 1.5rem 0;
+}
+.verdict-banner > strong {
+  display: block;
+  font-size: 1.35rem;
+  color: #22c55e;
+  margin: 0.4rem 0 0.75rem;
+}
+.verdict-badge {
+  display: inline-block;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #22c55e;
+}
+.verdict-banner ol {
+  margin: 0;
+  padding-left: 1.25rem;
+  color: rgba(255, 255, 255, 0.88);
+}
+.verdict-banner li { margin: 0.35rem 0; }
+
+.pipeline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: stretch;
+  margin: 1rem 0 1.5rem;
+}
+.pipeline-step {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.6rem 0.85rem;
+  font-size: 0.9rem;
+  flex: 1 1 180px;
+}
+.pipeline-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  flex: none;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--accent), #a855f7);
+  color: #000;
+  font-weight: 700;
+  font-size: 0.8rem;
+}
+
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 1rem;
+  margin: 1.5rem 0;
+}
+.stat {
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1rem 1.25rem;
+  text-align: center;
+}
+.stat-num {
+  font-size: 2rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+.stat-num.stat-mono { font-size: 1.2rem; }
+.stat-label {
+  font-size: 0.85rem;
+  color: rgba(255, 255, 255, 0.65);
+  margin-top: 0.25rem;
+}
+.stat-mono {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+.chart-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 1.5rem;
+  margin: 1rem 0;
+}
+.chart-card { margin: 0; }
+.chart-card h3 {
+  font-size: 1rem;
+  color: var(--foreground);
+  margin-bottom: 0.75rem;
+}
+.chart {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.chart.donut { max-width: 220px; margin: 0 auto; display: block; }
+.chart-value {
+  fill: var(--foreground);
+  font-size: 13px;
+  font-weight: 700;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+}
+.chart-label {
+  fill: rgba(255, 255, 255, 0.85);
+  font-size: 13px;
+}
+.chart-sub {
+  fill: rgba(255, 255, 255, 0.55);
+  font-size: 11px;
+}
+.chart-baseline {
+  stroke: var(--warning);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+.chart-baseline-label {
+  fill: var(--warning);
+  font-size: 11px;
+}
+.donut-center-top {
+  fill: var(--foreground);
+  font-size: 22px;
+  font-weight: 700;
+}
+.donut-center-bottom {
+  fill: rgba(255, 255, 255, 0.6);
+  font-size: 12px;
+}
+.gauge-tick {
+  stroke: var(--warning);
+  stroke-width: 2;
+}
+
+.metrics {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1.5rem 0;
+  font-size: 0.92rem;
+}
+.metrics th,
+.metrics td {
+  text-align: left;
+  padding: 0.65rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.metrics th { color: var(--accent); font-weight: 600; }
+.metrics td.stat-mono { font-size: 0.85rem; color: rgba(255, 255, 255, 0.9); }
+
+.scale-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+  margin: 1rem 0;
+}
+.scale-card {
+  flex: 1 1 220px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1.25rem;
+}
+.scale-card.danger { border-color: #ef4444; }
+.scale-head {
+  font-weight: 700;
+  margin-bottom: 0.75rem;
+  color: var(--accent);
+}
+.scale-card.danger .scale-head { color: #ef4444; }
+.scale-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.3rem 0;
+  border-top: 1px solid var(--border);
+}
+.scale-row span { color: rgba(255, 255, 255, 0.7); }
+.scale-vs {
+  font-size: 2rem;
+  font-weight: 700;
+  color: var(--warning);
+  flex: none;
+}
+.job-id code {
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, 0.6);
+}
