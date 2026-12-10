@@ -6,6 +6,8 @@
 
 ### What the workflow recorded
 
+The follow-up recovered 256 measurements from a separate, completed hardware job. See the [recovered hardware results](recovery-run48448308479-1.md).
+
 | Item | Run 48321725495, attempt 1 |
 | --- | --- |
 | GitHub Actions | Both the evidence and storage jobs reported success. |
@@ -26,6 +28,8 @@ The workflow report cites a 2017 resource estimate as a scale comparison. A 2026
 **結論：這篇論文未證明能破解 secp256k1 上的 ECDSA，也未證明能破解比特幣。**〈針對整數與模格的銀河級準多項式量子演算法〉針對特定的整數格與模格問題提出準多項式時間的量子演算法，涵蓋近似最短向量問題，以及在特定條件下的模組帶誤差學習搜尋問題（search Module-LWE）。論文沒有提出從 secp256k1 的橢圓曲線離散對數問題（ECDLP）到其演算法所涵蓋格問題的歸約。作者也說明，執行時間界限屬於漸近分析，這些演算法在 ML-KEM 與 ML-DSA 的參數下並不實用。 [Anthropic 論文摘要與概述][paper] · [SEC 2，第 2.4.1 節][sec2]
 
 ### 工作流程實際記錄的結果
+
+後續從另一筆已完成的硬體工作取回 256 次量測。詳見[量子硬體結果回收報告](recovery-run48448308479-1.md)。
 
 | 項目 | 第 48321725495 次工作流程，第 1 次嘗試 |
 | --- | --- |
