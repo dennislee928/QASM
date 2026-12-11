@@ -1,0 +1,33 @@
+{
+  "version": "1",
+  "disclaimer": "Educational demo. Real hardware ran a 7-qubit toy discrete log; secp256k1 is NOT broken.",
+  "job_id": "826201e1-85f6-4874-b5a0-5c73c6db8d05",
+  "backend": "rigetti:cepheus-1-108q",
+  "status": "Completed",
+  "total_shots": 256,
+  "distinct_bitstrings": 32,
+  "informative_shots": 97,
+  "subgroup_order": 4,
+  "candidate_k": 3,
+  "secret_k": 3,
+  "k_votes": { "0": 26, "1": 24, "2": 17, "3": 30 },
+  "test": {
+    "verdict": "not_supported",
+    "p_value": 0.999999995154,
+    "success_rate": 0.109375,
+    "ideal_signal": 0.25,
+    "bit_order": "undetermined"
+  },
+  "scale": {
+    "logical_qubits_needed": 2330,
+    "toffoli_gates_needed": 1.3e11,
+    "device_physical_qubits": 108,
+    "device_logical_qubits": 0,
+    "reference": "Roetteler, Naehrig, Svore, Lauter — Quantum resource estimates for computing elliptic curve discrete logarithms, ASIACRYPT 2017"
+  },
+  "links": {
+    "source": "https://github.com/dennislee928/QASM/actions/runs/48349763724",
+    "recovery": "https://github.com/dennislee928/QASM/actions/runs/48448308479",
+    "report_md": "https://github.com/dennislee928/QASM/blob/main/reports_IF_Galactic_quasi-polynomial_quantum_algorithms_for_integral_and_module%20lattices_can_crack_bitcoin/recovery-run48448308479-1.md"
+  }
+}

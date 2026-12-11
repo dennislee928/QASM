@@ -7,6 +7,7 @@ const zh = {
   "intro":
     "這是一個後量子密碼學 (Post-Quantum Cryptography, PQC) 的教學示範平台。你可以調整格 (lattice) 的 basis 與 LWE 的參數，即時看到結果，以及每個數字代表什麼意義。",
   "banner": "⚠️ 教學示範，非正式加密實作（Educational demo, not production crypto）",
+  "galacticLink": "銀河級格演算法能破解比特幣嗎？— 量子硬體結果儀表板",
   "loading3d": "載入 3D 場景...",
   "loadingFixtures": "載入格資料...",
 
@@ -158,6 +159,7 @@ const en: Record<Key, string> = {
   "intro":
     "A teaching platform for post-quantum cryptography (PQC). Change the lattice basis and the LWE parameters, see the result right away, and read what each number means.",
   "banner": "⚠️ Educational demo, not production crypto",
+  "galacticLink": "Can the Galactic lattice algorithm crack Bitcoin? — hardware results dashboard",
   "loading3d": "Loading 3D scene...",
   "loadingFixtures": "Loading lattice data...",
 
